@@ -12,8 +12,10 @@ const RULES: Array<{ prefix: string; roles: Role[]; pattern?: RegExp }> = [
   { prefix: "/api/admin/students", roles: ["ADMIN", "OFFICIAL", "MEDICAL", "COACH"], pattern: /^\/api\/admin\/students\/[^/]+\/entries$/ },
   // One tournament's dashboard and one event's competition screen: tournament staff (any global staff role) may open
   // them; the pages then check the tournament-scoped permission.
-  { prefix: "/admin/tournaments", roles: ["ADMIN", "OFFICIAL", "MEDICAL", "COACH"], pattern: /^\/admin\/tournaments\/[^/]+$/ },
+  { prefix: "/admin/tournaments", roles: ["ADMIN", "OFFICIAL", "MEDICAL", "COACH"], pattern: /^\/admin\/tournaments\/[^/]+(\/(institutions|delegations\/[^/]+))?$/ },
   { prefix: "/admin/competition", roles: ["ADMIN", "OFFICIAL", "MEDICAL", "COACH"], pattern: /^\/admin\/competition\/[^/]+$/ },
+  { prefix: "/portal", roles: ["REPRESENTATIVE"] },
+  { prefix: "/api/portal", roles: ["REPRESENTATIVE"] },
   { prefix: "/manager", roles: ["TEAM_MANAGER"] },
   { prefix: "/api/manager", roles: ["TEAM_MANAGER"] },
   { prefix: "/admin", roles: ["ADMIN"] },
@@ -58,5 +60,5 @@ export default withAuth(
 );
 
 export const config = {
-  matcher: ["/admin/:path*", "/desk/:path*", "/scan/:path*", "/medical/:path*", "/coach/:path*", "/api/admin/:path*", "/api/desk/:path*", "/api/scan/:path*", "/api/medical/:path*", "/api/coach/:path*", "/score/:path*", "/api/score/:path*", "/manager/:path*", "/manager", "/api/manager/:path*"],
+  matcher: ["/admin/:path*", "/desk/:path*", "/scan/:path*", "/medical/:path*", "/coach/:path*", "/api/admin/:path*", "/api/desk/:path*", "/api/scan/:path*", "/api/medical/:path*", "/api/coach/:path*", "/score/:path*", "/api/score/:path*", "/manager/:path*", "/manager", "/api/manager/:path*", "/portal", "/portal/:path*", "/api/portal/:path*"],
 };

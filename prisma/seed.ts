@@ -53,6 +53,11 @@ async function addDoc(studentId: string, type: string, source: string, data: Uin
 const daysAgo = (n: number) => new Date(Date.now() - n * 86400000);
 
 async function main() {
+  // This seed ERASES the database and fills it with demo people. Never let it touch a real (Postgres) database by accident.
+  const url = process.env.DATABASE_URL ?? "";
+  if (!url.startsWith("file:") && process.env.ALLOW_DEMO_SEED !== "1") {
+    throw new Error("Refusing to run the demo seed: it erases the database, and DATABASE_URL is not a local SQLite file. Set ALLOW_DEMO_SEED=1 only for a throwaway database.");
+  }
   console.log("Clearing database and uploads…");
   await prisma.$transaction([
     prisma.auditLog.deleteMany(),
@@ -81,6 +86,22 @@ async function main() {
     prisma.college.deleteMany(),
     prisma.school.deleteMany(),
     prisma.campus.deleteMany(),
+    // Institutions & Delegations, and accounts / roles (Part 1–2)
+    prisma.institutionDocument.deleteMany(),
+    prisma.delegationEvent.deleteMany(),
+    prisma.delegationManager.deleteMany(),
+    prisma.delegation.deleteMany(),
+    prisma.tournamentInvitation.deleteMany(),
+    prisma.institutionRepresentative.deleteMany(),
+    prisma.institutionAlias.deleteMany(),
+    prisma.institutionEvent.deleteMany(),
+    prisma.institutionMerge.deleteMany(),
+    prisma.institutionNameMapping.deleteMany(),
+    prisma.institution.updateMany({ data: { parentId: null } }),
+    prisma.institution.deleteMany(),
+    prisma.roleAssignment.deleteMany(),
+    prisma.accountStatusChange.deleteMany(),
+    prisma.authToken.deleteMany(),
     prisma.staffUser.deleteMany(),
     prisma.weightCategory.deleteMany(),
     prisma.event.deleteMany(),

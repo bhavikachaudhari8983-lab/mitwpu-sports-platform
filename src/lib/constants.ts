@@ -33,10 +33,10 @@ export const STUDENT_TYPE_LABEL: Record<StudentType, string> = {
   INTERNATIONAL: "International / OCI / NRI",
 };
 
-export const ROLES = ["STUDENT", "OFFICIAL", "ADMIN", "SUPER_ADMIN", "MEDICAL", "COACH", "TEAM_MANAGER"] as const;
+export const ROLES = ["STUDENT", "OFFICIAL", "ADMIN", "SUPER_ADMIN", "MEDICAL", "COACH", "TEAM_MANAGER", "REPRESENTATIVE"] as const;
 export type Role = (typeof ROLES)[number];
 /** TEAM_MANAGER: a visiting (or our own) institution's manager who registers and manages only their own squads. */
-export const STAFF_ROLES = ["OFFICIAL", "ADMIN", "SUPER_ADMIN", "MEDICAL", "COACH", "TEAM_MANAGER"] as const;
+export const STAFF_ROLES = ["OFFICIAL", "ADMIN", "SUPER_ADMIN", "MEDICAL", "COACH", "TEAM_MANAGER", "REPRESENTATIVE"] as const;
 export type StaffRole = (typeof STAFF_ROLES)[number];
 
 /**
@@ -58,6 +58,7 @@ export const ROLE_LABEL: Record<Role, string> = {
   MEDICAL: "Medical",
   COACH: "Coach",
   TEAM_MANAGER: "Team manager",
+  REPRESENTATIVE: "Institution user",
 };
 
 export const DOC_TYPES = [
@@ -246,6 +247,23 @@ export const AUDIT_ACTIONS = [
   "SESSIONS_REVOKED",
   "LOGIN_LOCKED",
   "ACCESS_DENIED",
+  "INSTITUTION_CREATED",
+  "INSTITUTION_CHANGED",
+  "INSTITUTION_STATUS_CHANGED",
+  "INSTITUTION_MERGED",
+  "INSTITUTION_MAPPING",
+  "REPRESENTATIVE_REQUESTED",
+  "REPRESENTATIVE_DECIDED",
+  "REPRESENTATIVE_REVOKED",
+  "INVITATION_SENT",
+  "INVITATION_RESPONDED",
+  "INVITATION_CHANGED",
+  "DELEGATION_CHANGED",
+  "DELEGATION_SUBMITTED",
+  "DELEGATION_REVIEWED",
+  "INSTITUTION_DOCUMENT_UPLOADED",
+  "INSTITUTION_DOCUMENT_REVIEWED",
+  "INSTITUTION_DOCUMENT_DOWNLOADED",
 ] as const;
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 

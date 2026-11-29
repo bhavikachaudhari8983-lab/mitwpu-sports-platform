@@ -37,6 +37,7 @@ export default async function TournamentDashboard({ params }: { params: Promise<
       <Link href="/admin/tournaments" className="-ml-2 inline-flex min-h-11 items-center gap-1 rounded-lg px-2 font-medium text-muted hover:text-fg"><ArrowLeft className="size-4" aria-hidden /> All tournaments</Link>
       <PageHeader title={d.tournament.name} description={`Stage: ${d.stageLabel} · Season ${d.tournament.season} · ${d.events} event(s)`}actions={
           <span className="flex flex-wrap gap-2">
+            <Link href={`/admin/tournaments/${id}/institutions`} className={buttonClass("outline", "sm")}>Institutions & delegations</Link>
             <Link href={`/tournaments/${d.tournament.slug}`} className={buttonClass("outline", "sm")} target="_blank">Public page</Link>
             {isAdmin && <a href={`/api/admin/tournaments/${id}/venue-pack`} className={buttonClass("outline", "sm")} title="For venues without internet: load this on a laptop running the platform on the venue Wi-Fi">Download venue pack</a>}
           </span>

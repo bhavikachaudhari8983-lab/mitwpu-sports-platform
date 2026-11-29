@@ -100,7 +100,7 @@ test("assignments are scoped: a role in one tournament gives nothing in another;
   assert.ok(await can(off, "tournaments.update", { tournamentId: T1 }));
   assert.ok(!(await can(off, "tournaments.update", { tournamentId: T2 })), "no carry-over to another tournament");
   assert.ok(!(await can(off, "users.view")), "tournament roles never give platform access");
-  assert.ok(!(await can(off, "delegation.manage_own")), "institution permissions aren't granted before that module exists");
+  assert.ok(!(await can(off, "delegations.create", { institutionId: "none" })), "tournament roles give no institution permissions");
   // Revocation keeps the row and needs a reason.
   await status(revokeRole(a.id, "", actorOf(superA), null), 400);
   await revokeRole(a.id, "Event finished", actorOf(superA), null);

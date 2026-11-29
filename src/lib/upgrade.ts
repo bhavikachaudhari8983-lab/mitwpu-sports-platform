@@ -34,6 +34,10 @@ export async function upgradeToTms(log: (s: string) => void = () => {}) {
   const live = await prisma.match.updateMany({ where: { status: "LIVE", resultStatus: "NONE" }, data: { resultStatus: "LIVE" } });
   log(`${confirmed.count} past result(s) marked confirmed, ${live.count} live match(es) marked live`);
   await upgradeAccessControl(log);
+  // Part 2: collect institution names typed in older records into the review list (links nothing by itself).
+  const { scanLegacyNames } = await import("./institution-mapping");
+  const scan = await scanLegacyNames({ type: "SYSTEM" });
+  log(`Institution names in older records: ${scan.names} distinct names in ${scan.records} records (${scan.alreadyLinked} already linked; ${scan.suggested} with suggestions, ${scan.unresolved} need a new registry entry or a decision) — review them in Admin → Institutions → Names in older records`);
 }
 
 /**

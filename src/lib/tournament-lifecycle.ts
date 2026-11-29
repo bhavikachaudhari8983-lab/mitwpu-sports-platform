@@ -219,6 +219,8 @@ export async function transitionTournament(
     summary: `${t.name}: ${STATUS_LABEL[from as LifecycleStatus] ?? from} → ${STATUS_LABEL[to as LifecycleStatus]}${c.skipped ? " (stages skipped)" : ""}${reason ? ` — ${reason}` : ""}`,
     details: { from, to, kind: c.kind, reason, skipped: c.skipped }, ip: opts.ip ?? null,
   });
+  // Institutions & Delegations: a cancelled tournament closes its open invitations and live delegations (recorded).
+  if (to === "CANCELLED") await (await import("./delegations")).closeForCancelledTournament(t.id, opts.actor);
   return prisma.tournament.findUniqueOrThrow({ where: { id: t.id } });
 }
 

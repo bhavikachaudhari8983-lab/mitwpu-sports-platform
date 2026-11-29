@@ -1,7 +1,7 @@
 // Where each staff role starts, and which areas it may open. Plain module: usable on the server and in the browser.
 // Keep in step with RULES in src/middleware.ts (the server re-checks every request anyway).
 
-const HOME: Record<string, string> = { SUPER_ADMIN: "/admin", ADMIN: "/admin", OFFICIAL: "/desk", MEDICAL: "/medical", COACH: "/coach", TEAM_MANAGER: "/manager" };
+const HOME: Record<string, string> = { SUPER_ADMIN: "/admin", ADMIN: "/admin", OFFICIAL: "/desk", MEDICAL: "/medical", COACH: "/coach", TEAM_MANAGER: "/manager", REPRESENTATIVE: "/portal" };
 
 const AREAS: Record<string, string[]> = {
   SUPER_ADMIN: ["/admin", "/desk", "/scan", "/score"],
@@ -10,6 +10,7 @@ const AREAS: Record<string, string[]> = {
   MEDICAL: ["/medical"],
   COACH: ["/coach"],
   TEAM_MANAGER: ["/manager"],
+  REPRESENTATIVE: ["/portal"],
 };
 
 export function staffHomeFor(role: string): string {

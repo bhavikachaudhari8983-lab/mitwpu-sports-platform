@@ -46,12 +46,15 @@ export async function addMember(teamId: string, studentId: string, actor: Actor,
   const t = await loadTeam(teamId);
   unlocked(t);
   if (t.event.rosterMax && t.members.length >= t.event.rosterMax) throw new ApiError(409, `The roster is full (${t.event.rosterMax} players).`);
-  const s = await prisma.student.findUnique({ where: { id: studentId }, select: { id: true, fullName: true, status: true, schoolId: true, universityName: true, registrations: { where: { eventId: t.eventId }, select: { id: true } } } });
+  const s = await prisma.student.findUnique({ where: { id: studentId }, select: { id: true, fullName: true, status: true, schoolId: true, universityName: true, institutionId: true, registrations: { where: { eventId: t.eventId }, select: { id: true } } } });
   if (!s) throw new ApiError(404, "Athlete not found");
   if (s.status !== "APPROVED") throw new ApiError(409, `${s.fullName ?? "This athlete"} isn't approved yet. Only verified, approved athletes can play.`);
   if (!s.registrations.length) throw new ApiError(409, `${s.fullName} isn't registered for ${t.event.name}.`);
   if (t.schoolId && s.schoolId !== t.schoolId) throw new ApiError(409, `${s.fullName} doesn't belong to ${t.school?.name}.`);
-  if (!t.schoolId && t.collegeName && s.universityName !== t.collegeName) throw new ApiError(409, `${s.fullName} isn't from ${t.collegeName}.`);
+  // Institution records decide when both are linked; older records fall back to the typed name.
+  if (!t.schoolId && t.institutionId && s.institutionId) {
+    if (s.institutionId !== t.institutionId) throw new ApiError(409, `${s.fullName} isn't from this team's institution.`);
+  } else if (!t.schoolId && t.collegeName && s.universityName !== t.collegeName) throw new ApiError(409, `${s.fullName} isn't from ${t.collegeName}.`);
   const other = await prisma.teamMember.findFirst({ where: { studentId, team: { eventId: t.eventId } }, include: { team: true } });
   if (other) throw new ApiError(409, `${s.fullName} already plays for ${other.team.name} in this event.`);
   await prisma.teamMember.create({ data: { teamId, studentId } });

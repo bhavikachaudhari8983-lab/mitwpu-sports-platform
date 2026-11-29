@@ -13,7 +13,7 @@ import { normaliseName } from "./utils";
 type Manager = Actor & { type: "STAFF" };
 
 async function managerInstitution(managerId: string): Promise<string> {
-  const m = await prisma.staffUser.findUnique({ where: { id: managerId }, select: { role: true, institution: true, active: true } });
+  const m = await prisma.staffUser.findUnique({ where: { id: managerId }, select: { role: true, institution: true, institutionId: true, active: true } });
   if (!m || !m.active || m.role !== "TEAM_MANAGER") throw new ApiError(403, "Only team managers can do this.");
   if (!m.institution) throw new ApiError(409, "Your account has no institution set. Ask the organiser to add it.");
   return m.institution;
@@ -50,7 +50,8 @@ export async function managerCreateTeam(input: { eventId: string; name: string; 
     throw new ApiError(409, `${ev.name} is full (${ev.maxEntries} teams).`);
   }
   const t = await prisma.team.create({
-    data: { eventId: ev.id, name: input.name.trim(), shortName: input.shortName.trim().toUpperCase(), collegeName: inst, managerId: actor.id, coachName: input.coachName?.trim() || null, contactPhone: input.contactPhone?.trim() || null, status: "INCOMPLETE", regNumber: await newRegNumber("TEAM") },
+    // The team represents the manager's institution record (registry id) when linked; the text is kept for older screens.
+    data: { eventId: ev.id, name: input.name.trim(), shortName: input.shortName.trim().toUpperCase(), collegeName: inst, institutionId: (await prisma.staffUser.findUnique({ where: { id: actor.id }, select: { institutionId: true } }))?.institutionId ?? null, managerId: actor.id, coachName: input.coachName?.trim() || null, contactPhone: input.contactPhone?.trim() || null, status: "INCOMPLETE", regNumber: await newRegNumber("TEAM") },
   });
   await prisma.registrationHistory.create({ data: { teamId: t.id, fromStatus: "NONE", toStatus: "INCOMPLETE", reason: "Team created by its manager", actorId: actor.id, actorName: actor.name } });
   await audit({ actor, action: "TEAM_CHANGED", entityType: "Team", entityId: t.id, summary: `Team registered by manager: ${t.name} (${inst}) for ${ev.sport.name} · ${ev.name}`, ip });

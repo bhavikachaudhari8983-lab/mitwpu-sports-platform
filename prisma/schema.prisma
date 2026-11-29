@@ -43,6 +43,9 @@ model StaffUser {
   managedTeams    Team[]            @relation("teamManager")
   /// TEAM_MANAGER accounts: the institution they represent (teams they register must belong to it).
   institution     String?
+  /// TEAM_MANAGER accounts: their institution record (replaces the typed `institution` text, which is kept).
+  institutionId   String?
+  institutionRef  Institution?      @relation("staffInstitution", fields: [institutionId], references: [id], onDelete: SetNull)
 }
 
 model Student {
@@ -75,12 +78,15 @@ model Student {
   emergencyPhone String?
 
   // Academic
-  prn                String?   @unique
+  prn                String?      @unique
   universityName     String?
+  /// Institution record this athlete represents (set by the institution mapping; `universityName` text is kept).
+  institutionId      String?
+  institution        Institution? @relation(fields: [institutionId], references: [id], onDelete: SetNull)
   collegeId          String?
-  college            College?  @relation(fields: [collegeId], references: [id], onDelete: SetNull)
+  college            College?     @relation(fields: [collegeId], references: [id], onDelete: SetNull)
   schoolId           String? // host-university students only; comes from the ERP, never typed
-  school             School?   @relation(fields: [schoolId], references: [id], onDelete: SetNull)
+  school             School?      @relation(fields: [schoolId], references: [id], onDelete: SetNull)
   collegeOfficeEmail String?
   course             String?
   year               Int?
@@ -160,6 +166,8 @@ model College {
   id             String    @id @default(cuid())
   name           String
   normalizedName String    @unique
+  /// The registry institution this legacy college row corresponds to (set by the institution mapping).
+  institutionId  String?
   officeEmail    String?
   trusted        Boolean   @default(false)
   confirmedById  String?
@@ -489,35 +497,38 @@ model School {
 
 /// A squad entered in one team event. Members must be APPROVED and registered for that event.
 model Team {
-  id           String               @id @default(cuid())
-  eventId      String
-  event        Event                @relation(fields: [eventId], references: [id], onDelete: Cascade)
-  name         String
-  shortName    String // scoreboards, max 5 chars
+  id            String               @id @default(cuid())
+  eventId       String
+  event         Event                @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  name          String
+  shortName     String // scoreboards, max 5 chars
   // Who it represents: a school of the host university, or a college (outside institution), or the host university itself.
-  schoolId     String?
-  school       School?              @relation(fields: [schoolId], references: [id], onDelete: SetNull)
-  collegeName  String?
-  captainId    String?
-  captain      Student?             @relation("captain", fields: [captainId], references: [id], onDelete: SetNull)
-  lockedAt     DateTime? // roster frozen for the event
+  schoolId      String?
+  school        School?              @relation(fields: [schoolId], references: [id], onDelete: SetNull)
+  collegeName   String?
+  /// Institution record the team represents (set by the mapping or when created; `collegeName` text is kept).
+  institutionId String?
+  institution   Institution?         @relation(fields: [institutionId], references: [id], onDelete: SetNull)
+  captainId     String?
+  captain       Student?             @relation("captain", fields: [captainId], references: [id], onDelete: SetNull)
+  lockedAt      DateTime? // roster frozen for the event
   /// Team manager (a TEAM_MANAGER staff account of the team's institution) who registered the squad.
-  managerId    String?
-  manager      StaffUser?           @relation("teamManager", fields: [managerId], references: [id], onDelete: SetNull)
-  coachName    String?
-  contactPhone String?
+  managerId     String?
+  manager       StaffUser?           @relation("teamManager", fields: [managerId], references: [id], onDelete: SetNull)
+  coachName     String?
+  contactPhone  String?
   /// Same statuses as a registration entry.
-  status       String               @default("APPROVED")
-  statusReason String?
-  regNumber    String?              @unique
-  seed         Int?
-  group        String? // group label in GROUPS_KNOCKOUT, e.g. "A"
-  replacements ReplacementRequest[]
-  createdAt    DateTime             @default(now())
-  members      TeamMember[]
-  homeMatches  Match[]              @relation("homeTeam")
-  awayMatches  Match[]              @relation("awayTeam")
-  placings     Placing[]
+  status        String               @default("APPROVED")
+  statusReason  String?
+  regNumber     String?              @unique
+  seed          Int?
+  group         String? // group label in GROUPS_KNOCKOUT, e.g. "A"
+  replacements  ReplacementRequest[]
+  createdAt     DateTime             @default(now())
+  members       TeamMember[]
+  homeMatches   Match[]              @relation("homeTeam")
+  awayMatches   Match[]              @relation("awayTeam")
+  placings      Placing[]
 
   @@unique([eventId, name])
 }
@@ -705,6 +716,10 @@ model Tournament {
   scope                 String                   @default("INTERNAL")
   /// The organising (host) institution. Defaults to the platform's own university; set for tournaments run with/for others.
   hostInstitution       String?
+  hostInstitutionId     String?
+  hostInstitutionRef    Institution?             @relation("hostedTournaments", fields: [hostInstitutionId], references: [id], onDelete: SetNull)
+  invitations           TournamentInvitation[]
+  delegations           Delegation[]
   description           String?
   venueText             String? // public: main venue(s) in words
   timezone              String                   @default("Asia/Kolkata")
@@ -1041,4 +1056,291 @@ model AuthToken {
   createdAt   DateTime  @default(now())
 
   @@index([staffId, purpose])
+}
+
+// ============================================================ Institutions & Delegations (Part 2)
+/// The institution registry: the single source of truth for institution identity (universities, colleges, institutes,
+/// schools, other bodies). Records are never deleted: they are archived, or merged (status MERGED + mergedIntoId).
+model Institution {
+  id                    String        @id @default(cuid())
+  officialName          String
+  /// For duplicate detection. NOT unique on purpose: similar names are flagged for review, never blocked or merged.
+  normalizedName        String
+  shortName             String?
+  type                  String // see INSTITUTION_TYPES
+  parentId              String? // affiliating / parent institution (optional; no fixed hierarchy)
+  parent                Institution?  @relation("affiliation", fields: [parentId], references: [id], onDelete: SetNull)
+  affiliates            Institution[] @relation("affiliation")
+  website               String?
+  officialEmail         String?
+  officialPhone         String?
+  country               String        @default("India")
+  state                 String?
+  city                  String?
+  address               String?
+  postalCode            String?
+  sportsDeptName        String?
+  sportsDeptEmail       String?
+  sportsDeptPhone       String?
+  sportsHeadName        String?
+  sportsCoordinatorName String?
+  contactPersonName     String?
+  contactPersonEmail    String?
+  contactPersonPhone    String?
+  externalCodes         String? // e.g. "AISHE U-0123, AIU member" (free text, not verified by itself)
+  logoDocumentId        String? // an InstitutionDocument of type LOGO
+  /// DRAFT | PENDING_VERIFICATION | VERIFIED | REJECTED | SUSPENDED | ARCHIVED | MERGED (see institutions.ts)
+  status                String        @default("PENDING_VERIFICATION")
+  statusReason          String?
+  verifiedAt            DateTime?
+  verifiedById          String?
+  verificationMethod    String?
+  verificationNotes     String?
+  mergedIntoId          String?
+  createdById           String?
+  createdAt             DateTime      @default(now())
+  updatedAt             DateTime      @updatedAt
+
+  aliases           InstitutionAlias[]
+  representatives   InstitutionRepresentative[]
+  documents         InstitutionDocument[]
+  invitations       TournamentInvitation[]
+  delegations       Delegation[]
+  students          Student[]
+  teams             Team[]
+  staff             StaffUser[]                 @relation("staffInstitution")
+  hostedTournaments Tournament[]                @relation("hostedTournaments")
+
+  @@index([normalizedName])
+  @@index([status])
+  @@index([type])
+  @@index([country, state, city])
+  @@index([parentId])
+}
+
+/// Other names the same institution is known by (short forms, old spellings, names found in legacy records).
+model InstitutionAlias {
+  id             String      @id @default(cuid())
+  institutionId  String
+  institution    Institution @relation(fields: [institutionId], references: [id], onDelete: Cascade)
+  name           String
+  normalizedName String
+  source         String // MANUAL | LEGACY_MAPPING | MERGE | SHORT_NAME
+  createdById    String?
+  createdAt      DateTime    @default(now())
+
+  @@unique([institutionId, normalizedName])
+  @@index([normalizedName])
+}
+
+/// Status history of every Institutions & Delegations workflow (institution verification, representative
+/// authorisation, invitations, delegations, documents). Append-only.
+model InstitutionEvent {
+  id            String   @id @default(cuid())
+  entityType    String // INSTITUTION | REPRESENTATIVE | INVITATION | DELEGATION | DOCUMENT | MAPPING
+  entityId      String
+  institutionId String?
+  tournamentId  String?
+  action        String
+  fromStatus    String?
+  toStatus      String?
+  reason        String?
+  details       String? // JSON: changed fields (old → new). Never document contents or secrets.
+  actorId       String?
+  actorName     String
+  createdAt     DateTime @default(now())
+
+  @@index([entityType, entityId, createdAt])
+  @@index([institutionId, createdAt])
+  @@index([tournamentId, createdAt])
+}
+
+/// A person's authorisation to act for an institution. Starts as a request; becomes an authorisation only when a
+/// platform administrator approves it (which creates a UNIVERSITY_REPRESENTATIVE RoleAssignment scoped to the
+/// institution). Revoking keeps the row.
+model InstitutionRepresentative {
+  id                String      @id @default(cuid())
+  staffId           String
+  institutionId     String
+  institution       Institution @relation(fields: [institutionId], references: [id], onDelete: Restrict)
+  repType           String // see REPRESENTATIVE_TYPES
+  fullName          String
+  designation       String
+  officialEmail     String
+  phone             String?
+  authorizationInfo String? // who appointed / authorised them, letter reference
+  /// DRAFT | SUBMITTED | PENDING_REVIEW | INFO_REQUESTED | APPROVED | REJECTED | REVOKED | WITHDRAWN
+  status            String      @default("DRAFT")
+  requestNote       String? // administrator's question when asking for more information
+  submittedAt       DateTime?
+  decidedAt         DateTime?
+  decidedById       String?
+  decisionReason    String?
+  roleAssignmentId  String?     @unique
+  revokedAt         DateTime?
+  revokedById       String?
+  revokeReason      String?
+  createdAt         DateTime    @default(now())
+  updatedAt         DateTime    @updatedAt
+
+  documents InstitutionDocument[]
+
+  @@index([institutionId, status])
+  @@index([staffId, status])
+}
+
+/// Private documents of institutions, representative requests, invitations and delegations. Files are stored with the
+/// existing private storage (never in /public) and served only through /api/institution-docs/[id] after a check.
+model InstitutionDocument {
+  id               String                     @id @default(cuid())
+  institutionId    String
+  institution      Institution                @relation(fields: [institutionId], references: [id], onDelete: Restrict)
+  representativeId String?
+  representative   InstitutionRepresentative? @relation(fields: [representativeId], references: [id], onDelete: SetNull)
+  delegationId     String?
+  delegation       Delegation?                @relation(fields: [delegationId], references: [id], onDelete: SetNull)
+  invitationId     String?
+  type             String // see INSTITUTION_DOC_TYPES
+  storageKey       String                     @unique
+  originalName     String
+  mimeType         String
+  size             Int
+  sha256           String
+  /// SUBMITTED | ACCEPTED | REJECTED | SUPERSEDED (replaced by a newer upload; kept for history)
+  status           String                     @default("SUBMITTED")
+  reviewNote       String?
+  reviewedById     String?
+  reviewedAt       DateTime?
+  replacesId       String?
+  uploadedById     String
+  createdAt        DateTime                   @default(now())
+
+  @@index([institutionId, type])
+  @@index([delegationId])
+  @@index([representativeId])
+}
+
+/// An invitation from a tournament to an institution. One per (tournament, institution): re-inviting updates it.
+model TournamentInvitation {
+  id            String      @id @default(cuid())
+  tournamentId  String
+  tournament    Tournament  @relation(fields: [tournamentId], references: [id], onDelete: Restrict)
+  institutionId String
+  institution   Institution @relation(fields: [institutionId], references: [id], onDelete: Restrict)
+  /// INVITED | ACCEPTED | DECLINED | EXPIRED | WITHDRAWN ("not invited" = no row)
+  status        String      @default("INVITED")
+  message       String?
+  deadline      DateTime?
+  invitedById   String
+  invitedAt     DateTime    @default(now())
+  respondedAt   DateTime?
+  respondedById String?
+  responseNote  String?
+  sendCount     Int         @default(1)
+  lastSentAt    DateTime    @default(now())
+  /// NOT_CONFIGURED (email delivery off: visible in the portal only) | SENT | DEMO | FAILED | NO_RECIPIENT
+  emailStatus   String      @default("NOT_CONFIGURED")
+
+  @@unique([tournamentId, institutionId])
+  @@index([institutionId, status])
+}
+
+/// An institution's participation in one tournament. One per (tournament, institution).
+model Delegation {
+  id                      String      @id @default(cuid())
+  tournamentId            String
+  tournament              Tournament  @relation(fields: [tournamentId], references: [id], onDelete: Restrict)
+  institutionId           String
+  institution             Institution @relation(fields: [institutionId], references: [id], onDelete: Restrict)
+  invitationId            String?
+  name                    String?
+  /// See DELEGATION_STATUSES in delegations.ts
+  status                  String      @default("REGISTRATION_IN_PROGRESS")
+  leadStaffId             String // representative who leads the delegation
+  contactName             String?
+  contactEmail            String?
+  contactPhone            String?
+  plannedParticipants     Int?
+  notes                   String?
+  declarationAcceptedAt   DateTime?
+  declarationAcceptedById String?
+  submittedAt             DateTime?
+  submittedById           String?
+  reviewedAt              DateTime?
+  reviewedById            String?
+  reviewNote              String?
+  confirmedAt             DateTime?
+  createdById             String
+  createdAt               DateTime    @default(now())
+  updatedAt               DateTime    @updatedAt
+
+  events    DelegationEvent[]
+  managers  DelegationManager[]
+  documents InstitutionDocument[]
+
+  @@unique([tournamentId, institutionId])
+  @@index([institutionId, status])
+  @@index([tournamentId, status])
+}
+
+/// Events (sports) a delegation intends to enter. Not athlete entries: those belong to the registration module.
+model DelegationEvent {
+  id           String     @id @default(cuid())
+  delegationId String
+  delegation   Delegation @relation(fields: [delegationId], references: [id], onDelete: Cascade)
+  eventId      String
+  createdAt    DateTime   @default(now())
+
+  @@unique([delegationId, eventId])
+}
+
+/// Team managers named by the delegation (contact details; an account link once one exists).
+model DelegationManager {
+  id           String     @id @default(cuid())
+  delegationId String
+  delegation   Delegation @relation(fields: [delegationId], references: [id], onDelete: Cascade)
+  name         String
+  email        String
+  phone        String?
+  staffId      String?
+  createdAt    DateTime   @default(now())
+
+  @@index([delegationId])
+}
+
+/// A completed merge (source → target), with every moved reference listed so it can be traced or reversed.
+model InstitutionMerge {
+  id        String   @id @default(cuid())
+  sourceId  String
+  targetId  String
+  reason    String
+  moved     String // JSON: { students: [ids], teams: [...], ... }
+  actorId   String
+  actorName String
+  createdAt DateTime @default(now())
+
+  @@index([sourceId])
+  @@index([targetId])
+}
+
+/// Review list for institution names typed in older records (athletes, colleges, teams, team managers, tournaments).
+/// Nothing is linked until a name is resolved; applied links are listed so they can be undone.
+model InstitutionNameMapping {
+  id             String    @id @default(cuid())
+  sourceText     String
+  normalizedText String    @unique
+  /// JSON counts per source field, e.g. {"Student.universityName": 4, "Team.collegeName": 1}
+  sources        String
+  recordCount    Int
+  /// UNRESOLVED | SUGGESTED | MAPPED | IGNORED
+  status         String    @default("UNRESOLVED")
+  suggestions    String? // JSON [{id, name, score}]
+  institutionId  String?
+  applied        String? // JSON { students: [ids], ... } of links this mapping set
+  decidedById    String?
+  decidedAt      DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  @@index([status])
 }

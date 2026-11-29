@@ -26,6 +26,7 @@ import {
   X,
   UserCog,
   KeyRound,
+  Building2,
 } from "lucide-react";
 import { Logo } from "./logo";
 import { ThemeToggle } from "./theme-toggle";
@@ -48,10 +49,12 @@ const NAV: NavItem[] = [
   { href: "/medical", label: "Medical", icon: HeartPulse, roles: ["MEDICAL"] },
   { href: "/coach", label: "My players", icon: Users, roles: ["COACH"] },
   { href: "/manager", label: "My teams", icon: Users, roles: ["TEAM_MANAGER"] },
+  { href: "/portal", label: "My institution", icon: Building2, roles: ["REPRESENTATIVE"] },
+  { href: "/admin/institutions", label: "Institutions", icon: Building2, roles: ["ADMIN"] },
   { href: "/admin/users", label: "Users", icon: UserCog, roles: ["ADMIN"] },
   { href: "/admin/audit", label: "Audit log", icon: ScrollText, roles: ["ADMIN"] },
   { href: "/admin/settings", label: "Settings", icon: Settings, roles: ["ADMIN"] },
-  { href: "/account", label: "My access", icon: KeyRound, roles: ["ADMIN", "OFFICIAL", "MEDICAL", "COACH", "TEAM_MANAGER"] },
+  { href: "/account", label: "My access", icon: KeyRound, roles: ["ADMIN", "OFFICIAL", "MEDICAL", "COACH", "TEAM_MANAGER", "REPRESENTATIVE"] },
 ];
 
 const COLLAPSE_KEY = "srp-sidebar-collapsed";

@@ -287,3 +287,27 @@ export async function recordFailedLogin(staffId: string, ip: string | null) {
     await audit({ actor: { type: "SYSTEM" }, action: "LOGIN_LOCKED", outcome: "DENIED", entityType: "StaffUser", entityId: staffId, summary: `Sign-in locked for ${LOCK_MINUTES} minutes after ${LOCK_AFTER_FAILURES} wrong passwords`, ip });
   }
 }
+
+// ---------------------------------------------------------------- institution users: self sign-up
+/**
+ * Someone from another institution creates an account. It is an INSTITUTION USER (base role REPRESENTATIVE) that can
+ * do nothing except ask to represent an institution. The account stays PENDING_VERIFICATION until the person opens
+ * the link sent to their email (which proves they own it) and sets a password. Without email delivery this can't
+ * work, so it says so instead of pretending. The answer never reveals whether the email already has an account.
+ */
+export async function selfSignupInstitutionUser(nameRaw: string, emailRaw: string, ip: string | null) {
+  const { emailService } = await import("../services");
+  if (!emailService()) throw fail(503, "Self sign-up needs email delivery, which isn't set up yet. Ask the MIT-WPU sports office to invite you instead.");
+  const name = nameRaw.trim(), email = emailRaw.trim().toLowerCase();
+  if (name.length < 2) throw fail(400, "Enter your full name.", { name: "Required" });
+  const generic = { message: "If this email can be used, we've sent a link to it. Open it within 72 hours to set your password." };
+  if (await prisma.staffUser.findUnique({ where: { email } })) return generic;
+  const recent = await prisma.staffUser.count({ where: { role: "REPRESENTATIVE", createdAt: { gt: new Date(Date.now() - 3_600_000) }, statusChangedById: null } });
+  if (recent > 200) throw fail(429, "Too many sign-ups right now. Try again later.");
+  const user = await prisma.staffUser.create({ data: { name, email, role: "REPRESENTATIVE", passwordHash: await bcrypt.hash(randomBytes(32).toString("hex"), 12), status: "PENDING_VERIFICATION", active: false, statusChangedAt: new Date() } });
+  await prisma.accountStatusChange.create({ data: { accountType: "STAFF", accountId: user.id, fromStatus: "NONE", toStatus: "PENDING_VERIFICATION", reason: "Self sign-up (institution user)", actorName: name } });
+  const { link, expiresAt } = await issueToken(user.id, "INVITE", null);
+  await emailLink(email, "Confirm your MIT-WPU Sports & Gymkhana account", "Open this link to confirm your email and set your password:", link, expiresAt);
+  await audit({ actor: { type: "SYSTEM" }, action: "ACCOUNT_INVITED", entityType: "StaffUser", entityId: user.id, summary: "Institution user signed up (email confirmation sent)", ip });
+  return generic;
+}

@@ -13,6 +13,7 @@ import { roleSatisfies } from "@/lib/constants";
 
 const links = [
   { href: "/", label: "Home" },
+  { href: "/tournaments", label: "Tournaments" },
   { href: "/events", label: "Live & results" },
   { href: "/register", label: "Register" },
   { href: "/status", label: "My account" },

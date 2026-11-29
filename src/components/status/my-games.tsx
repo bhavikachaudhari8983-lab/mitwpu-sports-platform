@@ -13,11 +13,26 @@ const MEDAL = ["", "Gold", "Silver", "Bronze"];
 export function MyGames({ data }: { data: Awaited<ReturnType<typeof myGames>> }) {
   const upcoming = data.matches.filter((m) => !m.outcome);
   const played = data.matches.filter((m) => m.outcome);
-  if (!data.teams.length && !data.matches.length && !data.medals.length && !data.certificates.length) return null;
+  if (!data.entries.length && !data.teams.length && !data.matches.length && !data.medals.length && !data.certificates.length) return null;
   return (
     <Card>
       <CardHeader title="My games" description="Your teams, matches, medals and certificates. Your sports record stays here." />
       <CardBody className="space-y-6">
+        {data.entries.length > 0 && (
+          <section aria-labelledby="entries-h">
+            <h3 id="entries-h" className="mb-2 font-semibold">My entries</h3>
+            <ul className="space-y-1">
+              {data.entries.map((e) => (
+                <li key={e.id} className="flex flex-wrap items-center gap-2 rounded-lg bg-surface-2 px-3 py-2">
+                  <span>{e.event}{e.tournament ? <span className="text-muted"> · {e.tournament}</span> : null}</span>
+                  {e.regNumber && <span className="font-mono text-small text-muted">{e.regNumber}</span>}
+                  <Badge tone={e.status === "APPROVED" ? "success" : ["REJECTED", "DISQUALIFIED"].includes(e.status) ? "danger" : "warning"}>{e.label}</Badge>
+                  {e.reason && <span className="w-full text-small text-muted">{e.reason}</span>}
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
         {data.teams.length > 0 && (
           <div className="flex flex-wrap gap-2">
             {data.teams.map((t) => (

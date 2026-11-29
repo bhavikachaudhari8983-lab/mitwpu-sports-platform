@@ -29,7 +29,7 @@ export function StartRegistration({ demo, sso }: { demo: boolean; sso?: SsoInfo 
   return (
     <>
     <PageHero
-      eyebrow="MIT-WPU · Department of Sports"
+      eyebrow="MIT-WPU · Sports & Gymkhana"
       title={<>Get in <span className="text-volt">the game</span></>}
       lead="Register for sports in about 10 minutes. Your progress saves automatically, so you can come back any time."
       mark="Play"

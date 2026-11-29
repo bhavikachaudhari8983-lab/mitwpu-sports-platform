@@ -158,7 +158,7 @@ export default async function HomePage() {
         <div aria-hidden className="brand-stripe absolute inset-x-0 top-0" />
         <div className="mx-auto grid max-w-7xl items-center gap-10 px-4 py-12 sm:px-6 sm:py-20 lg:grid-cols-[1.15fr_0.85fr]">
           <div className={home.live[0] ? "order-1" : "order-2 lg:order-1"}>
-            <p className="eyebrow text-volt">MIT World Peace University · Department of Sports</p>
+            <p className="eyebrow text-volt">MIT World Peace University · Sports & Gymkhana</p>
             <h1 className="display mt-4 text-[clamp(2.6rem,8vw,5.25rem)] text-stage-fg">
               Your game.
               <br />

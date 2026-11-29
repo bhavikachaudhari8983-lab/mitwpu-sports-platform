@@ -5,10 +5,16 @@ import { prisma } from "./prisma";
 import { ApiError } from "./api";
 import { audit, type Actor } from "./audit";
 import { getSettings } from "./settings";
+import { ACCEPTS_REGISTRATIONS, STATUS_LABEL, fromLegacyStatus, type LifecycleStatus } from "./tournament-lifecycle";
 
-export const TOURNAMENT_STATUSES = ["DRAFT", "ACTIVE", "ARCHIVED"] as const;
-export type TournamentStatus = (typeof TOURNAMENT_STATUSES)[number];
-export const TOURNAMENT_STATUS_LABEL: Record<TournamentStatus, string> = { DRAFT: "Being set up", ACTIVE: "Active", ARCHIVED: "Archived" };
+/** Who may enter a tournament. See the Tournament model. */
+export const TOURNAMENT_SCOPES = ["INTERNAL", "INTER_UNIVERSITY", "AIU"] as const;
+export type TournamentScope = (typeof TOURNAMENT_SCOPES)[number];
+export const SCOPE_LABEL: Record<TournamentScope, string> = {
+  INTERNAL: "Our university only",
+  INTER_UNIVERSITY: "Open to other universities",
+  AIU: "AIU inter-university (AIU Student ID required)",
+};
 
 /** Dates are shown and entered in Indian time: the events are in India, whatever timezone the device uses. */
 const IST = "Asia/Kolkata";
@@ -39,8 +45,14 @@ type WindowFields = Pick<Tournament, "name" | "status" | "registrationOpensAt" |
  */
 export function registrationWindowProblem(t: WindowFields | null | undefined, now = new Date()): string | null {
   if (!t) return null;
-  if (t.status === "DRAFT") return `Registration for ${t.name} isn't open yet`;
-  if (t.status === "ARCHIVED") return `${t.name} has finished`;
+  const stage: LifecycleStatus = fromLegacyStatus(t.status, t.registrationClosesAt, now);
+  if (!ACCEPTS_REGISTRATIONS.includes(stage)) {
+    if (stage === "DRAFT" || stage === "PUBLISHED") return `Registration for ${t.name} isn't open yet`;
+    if (stage === "CANCELLED") return `${t.name} has been cancelled`;
+    if (stage === "SUSPENDED" || stage === "POSTPONED") return `${t.name} is ${STATUS_LABEL[stage].toLowerCase()}, so registration is paused`;
+    if (stage === "ARCHIVED" || stage === "CERTIFICATES_ISSUED" || stage === "RESULTS_VERIFIED" || stage === "COMPLETED") return `${t.name} has finished`;
+    return `Registration for ${t.name} has closed`;
+  }
   if (t.registrationOpensAt && now < t.registrationOpensAt) return `Registration for ${t.name} opens on ${formatIst(t.registrationOpensAt)}`;
   if (t.registrationClosesAt && now > t.registrationClosesAt) return `Registration for ${t.name} closed on ${formatIst(t.registrationClosesAt)}`;
   return null;
@@ -67,7 +79,8 @@ export type TournamentInput = {
   endDate: string | null;
   registrationOpensAt: string | null; // "YYYY-MM-DDTHH:mm", Indian time
   registrationClosesAt: string | null;
-  status: TournamentStatus;
+  scope: TournamentScope;
+  hostInstitution: string | null;
 };
 
 function checkInput(input: TournamentInput) {
@@ -81,7 +94,11 @@ function checkInput(input: TournamentInput) {
 export async function createTournament(input: TournamentInput, actor: Actor, ip: string | null) {
   const { opens, closes } = checkInput(input);
   const t = await prisma.tournament.create({
-    data: { name: input.name.trim(), slug: await uniqueSlug(input.name), season: input.season.trim(), startDate: input.startDate, endDate: input.endDate, registrationOpensAt: opens, registrationClosesAt: closes, status: input.status },
+    data: { name: input.name.trim(), slug: await uniqueSlug(input.name), season: input.season.trim(), startDate: input.startDate, endDate: input.endDate, registrationOpensAt: opens, registrationClosesAt: closes, status: "DRAFT", scope: input.scope, hostInstitution: input.hostInstitution?.trim() || null },
+  });
+  // Stage changes after this go through transitionTournament(); creation is the first entry of the history.
+  await prisma.tournamentStatusChange.create({
+    data: { tournamentId: t.id, fromStatus: "NONE", toStatus: "DRAFT", reason: "Tournament created", actorId: actor.type === "SYSTEM" ? null : actor.id, actorName: actor.type === "SYSTEM" ? "System" : actor.name, actorRole: actor.type === "STAFF" ? actor.role : actor.type },
   });
   await audit({ actor, action: "TOURNAMENT_CHANGED", entityType: "Tournament", entityId: t.id, summary: `Tournament created: ${t.name} (${t.season})`, ip });
   return t;
@@ -93,10 +110,11 @@ export async function updateTournament(id: string, input: TournamentInput, actor
   const { opens, closes } = checkInput(input);
   const t = await prisma.tournament.update({
     where: { id },
-    data: { name: input.name.trim(), slug: old.name === input.name.trim() ? old.slug : await uniqueSlug(input.name, id), season: input.season.trim(), startDate: input.startDate, endDate: input.endDate, registrationOpensAt: opens, registrationClosesAt: closes, status: input.status },
+    data: { name: input.name.trim(), slug: old.name === input.name.trim() ? old.slug : await uniqueSlug(input.name, id), season: input.season.trim(), startDate: input.startDate, endDate: input.endDate, registrationOpensAt: opens, registrationClosesAt: closes, scope: input.scope, hostInstitution: input.hostInstitution?.trim() || null },
   });
   const changes: string[] = [];
-  if (old.status !== t.status) changes.push(`status ${old.status} → ${t.status}`);
+  if (old.scope !== t.scope) changes.push(`entry ${old.scope} → ${t.scope}`);
+  if (old.startDate !== t.startDate || old.endDate !== t.endDate) changes.push(`dates ${old.startDate ?? "—"}–${old.endDate ?? "—"} → ${t.startDate ?? "—"}–${t.endDate ?? "—"}`);
   if (old.registrationOpensAt?.getTime() !== t.registrationOpensAt?.getTime() || old.registrationClosesAt?.getTime() !== t.registrationClosesAt?.getTime()) changes.push(`registration ${formatIst(t.registrationOpensAt)} – ${formatIst(t.registrationClosesAt)}`);
   await audit({ actor, action: "TOURNAMENT_CHANGED", entityType: "Tournament", entityId: id, summary: `Tournament updated: ${t.name}${changes.length ? ` (${changes.join("; ")})` : ""}`, ip });
   return t;
@@ -106,7 +124,8 @@ export async function deleteTournament(id: string, actor: Actor, ip: string | nu
   const t = await prisma.tournament.findUnique({ where: { id }, include: { _count: { select: { events: true } } } });
   if (!t) throw new ApiError(404, "Tournament not found");
   if (t._count.events) throw new ApiError(409, "Move or remove this tournament's events first. Finished tournaments should be archived, not deleted, so their history is kept.");
-  await prisma.tournament.delete({ where: { id } });
+  if (fromLegacyStatus(t.status, t.registrationClosesAt) !== "DRAFT") throw new ApiError(409, "Only a draft tournament can be deleted. Cancel or archive it instead, so its history is kept.");
+  await prisma.$transaction([prisma.tournamentStatusChange.deleteMany({ where: { tournamentId: id } }), prisma.tournament.delete({ where: { id } })]);
   await audit({ actor, action: "TOURNAMENT_CHANGED", entityType: "Tournament", entityId: id, summary: `Tournament deleted: ${t.name}`, ip });
 }
 
@@ -118,7 +137,7 @@ export async function ensureDefaultTournament(opts: { name?: string; season?: st
   const name = opts.name ?? settings.meetName;
   const year = new Date().getFullYear();
   const season = opts.season ?? `${year}-${String((year + 1) % 100).padStart(2, "0")}`;
-  const t = (await prisma.tournament.findFirst({ where: { name } })) ?? (await prisma.tournament.create({ data: { name, slug: await uniqueSlug(name), season, status: "ACTIVE" } }));
+  const t = (await prisma.tournament.findFirst({ where: { name } })) ?? (await prisma.tournament.create({ data: { name, slug: await uniqueSlug(name), season, status: "REGISTRATION_OPEN" } }));
   const { count } = await prisma.event.updateMany({ where: { tournamentId: null }, data: { tournamentId: t.id } });
   return { tournament: t, moved: count };
 }

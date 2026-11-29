@@ -59,7 +59,7 @@ export function IdCard() {
       ctx.fillRect(146, 22, 2, 76);
       ctx.fillStyle = "#ffffff";
       ctx.font = `900 32px ${F}`;
-      ctx.fillText("Department of Sports", 168, 58);
+      ctx.fillText("Sports & Gymkhana", 168, 58);
       ctx.fillStyle = "#D4E0F2";
       ctx.font = `400 21px ${F}`;
       ctx.fillText(`SPORTS ID · ${card.meetName}`.slice(0, 64), 168, 94);
@@ -129,7 +129,7 @@ export function IdCard() {
             <img src="/brand/mitwpu-logo-compact-white.png" alt="MIT-WPU" className="h-12 w-auto shrink-0" />
             <span aria-hidden className="h-10 w-px bg-white/40" />
             <div className="min-w-0">
-              <p className="font-heading text-lg leading-tight font-black">Department of Sports</p>
+              <p className="font-heading text-lg leading-tight font-black">Sports & Gymkhana</p>
               <p className="text-small text-[#d4e0f2]">Sports ID · {card.meetName}</p>
             </div>
           </div>

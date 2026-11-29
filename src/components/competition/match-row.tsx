@@ -7,7 +7,8 @@ import { cn, formatDateTime } from "@/lib/utils";
 /** Team A vs Team B with the score, status and event. Links to the event's public results page. */
 export function MatchRow({ m, onStage = false }: { m: PublicMatch; onStage?: boolean }) {
   const done = m.status === "COMPLETED" || m.status === "WALKOVER";
-  const showScore = m.status === "LIVE" || (done && m.homeScore != null);
+  const showScore = (m.status === "LIVE" || done) && m.homeScore != null;
+  const withheld = done && m.homeScore == null && (m.resultStatus === "DISPUTED" || m.resultStatus === "UNDER_REVIEW");
   const side = (s: PublicMatch["home"], won: boolean, align: "left" | "right") => (
     <span className={cn("min-w-0 flex-1", align === "right" && "text-right")}>
       <span className={cn("block truncate", won ? "font-black" : "font-semibold")}>{s?.name ?? "To be decided"}</span>
@@ -26,7 +27,7 @@ export function MatchRow({ m, onStage = false }: { m: PublicMatch; onStage?: boo
         {m.status === "LIVE" ? (
           <StatusPill status="LIVE" />
         ) : done ? (
-          <StatusPill status="FINAL" label={m.status === "WALKOVER" ? "Walkover" : "Final"} />
+          <StatusPill status="FINAL" label={withheld ? "Under review" : m.resultStatus === "PENDING_CONFIRMATION" ? "Unconfirmed" : m.status === "WALKOVER" ? "Walkover" : "Final"} />
         ) : (
           <span className={cn("text-small font-bold tabular", onStage ? "text-stage-muted" : "text-muted")}>{m.scheduledAt ? formatDateTime(m.scheduledAt) : "Time to be set"}</span>
         )}

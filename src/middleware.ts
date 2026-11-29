@@ -3,7 +3,19 @@ import { NextResponse } from "next/server";
 import { roleSatisfies, type Role } from "@/lib/constants";
 
 // First line of defence. Every page and API route ALSO checks roles server-side (src/lib/rbac.ts).
-const RULES: Array<{ prefix: string; roles: Role[] }> = [
+const RULES: Array<{ prefix: string; roles: Role[]; pattern?: RegExp }> = [
+  // These admin APIs check tournament-scoped permissions themselves (src/lib/permissions.ts), so tournament staff
+  // with a narrower global role (e.g. an official who is a tournament organiser) can reach them.
+  { prefix: "/api/admin/tournaments", roles: ["ADMIN", "OFFICIAL", "MEDICAL", "COACH"] },
+  { prefix: "/api/admin/competition", roles: ["ADMIN", "OFFICIAL", "MEDICAL", "COACH"] },
+  { prefix: "/api/admin/certificates", roles: ["ADMIN", "OFFICIAL", "MEDICAL", "COACH"] },
+  { prefix: "/api/admin/students", roles: ["ADMIN", "OFFICIAL", "MEDICAL", "COACH"], pattern: /^\/api\/admin\/students\/[^/]+\/entries$/ },
+  // One tournament's dashboard and one event's competition screen: tournament staff (any global staff role) may open
+  // them; the pages then check the tournament-scoped permission.
+  { prefix: "/admin/tournaments", roles: ["ADMIN", "OFFICIAL", "MEDICAL", "COACH"], pattern: /^\/admin\/tournaments\/[^/]+$/ },
+  { prefix: "/admin/competition", roles: ["ADMIN", "OFFICIAL", "MEDICAL", "COACH"], pattern: /^\/admin\/competition\/[^/]+$/ },
+  { prefix: "/manager", roles: ["TEAM_MANAGER"] },
+  { prefix: "/api/manager", roles: ["TEAM_MANAGER"] },
   { prefix: "/admin", roles: ["ADMIN"] },
   { prefix: "/api/admin", roles: ["ADMIN"] },
   { prefix: "/desk", roles: ["ADMIN", "OFFICIAL"] },
@@ -21,7 +33,7 @@ const RULES: Array<{ prefix: string; roles: Role[] }> = [
 export default withAuth(
   function middleware(req) {
     const path = req.nextUrl.pathname;
-    const rule = RULES.find((r) => path === r.prefix || path.startsWith(`${r.prefix}/`));
+    const rule = RULES.find((r) => (path === r.prefix || path.startsWith(`${r.prefix}/`)) && (!r.pattern || r.pattern.test(path)));
     const role = req.nextauth.token?.role;
     if (rule && !roleSatisfies(role, rule.roles)) {
       if (path.startsWith("/api/")) {
@@ -46,5 +58,5 @@ export default withAuth(
 );
 
 export const config = {
-  matcher: ["/admin/:path*", "/desk/:path*", "/scan/:path*", "/medical/:path*", "/coach/:path*", "/api/admin/:path*", "/api/desk/:path*", "/api/scan/:path*", "/api/medical/:path*", "/api/coach/:path*", "/score/:path*", "/api/score/:path*"],
+  matcher: ["/admin/:path*", "/desk/:path*", "/scan/:path*", "/medical/:path*", "/coach/:path*", "/api/admin/:path*", "/api/desk/:path*", "/api/scan/:path*", "/api/medical/:path*", "/api/coach/:path*", "/score/:path*", "/api/score/:path*", "/manager/:path*", "/manager", "/api/manager/:path*"],
 };

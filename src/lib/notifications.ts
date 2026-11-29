@@ -5,8 +5,11 @@ import { audit } from "./audit";
 import { APP_NAME } from "./constants";
 import { emailService } from "@/services";
 
-export type NotificationKind = "REGISTRATION_SUBMITTED" | "REGISTRATION_APPROVED" | "REGISTRATION_REJECTED" | "REGISTRATION_FLAGGED";
-type Message = { title: string; body: string; link?: string };
+export type NotificationKind =
+  | "REGISTRATION_SUBMITTED" | "REGISTRATION_APPROVED" | "REGISTRATION_REJECTED" | "REGISTRATION_FLAGGED"
+  | "ENTRY_STATUS" | "SCHEDULE_CHANGE" | "MATCH_CALL" | "RESULT" | "CERTIFICATE" | "TOURNAMENT_UPDATE";
+type Message = { title: string; body: string; link?: string; matchId?: string | null; tournamentId?: string | null };
+const mask = (email: string) => email.replace(/^(.).*(@.*)$/, "$1•••$2");
 
 const baseUrl = () => (process.env.PUBLIC_BASE_URL || process.env.NEXTAUTH_URL || "http://localhost:3000").replace(/\/$/, "");
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c] as string);
@@ -21,7 +24,7 @@ function emailHtml(name: string, m: Message): string {
   const paras = m.body.split("\n").filter(Boolean).map((p) => `<p style="margin:0 0 12px">${esc(p)}</p>`).join("");
   return `<!doctype html><html><body style="margin:0;background:#f8fafc;font-family:Lato,Arial,sans-serif;color:#0b2a57">
 <div style="max-width:560px;margin:0 auto;padding:24px">
-<p style="margin:0 0 16px;font-weight:900;font-size:18px;color:#11468f">MIT-WPU <span style="font-weight:700;color:#0b2a57">Department of Sports</span></p>
+<p style="margin:0 0 16px;font-weight:900;font-size:18px;color:#11468f">MIT-WPU <span style="font-weight:700;color:#0b2a57">Sports &amp; Gymkhana</span></p>
 <div style="background:#fff;border-radius:12px;padding:24px;border-top:4px solid #ffa500">
 <h1 style="margin:0 0 12px;font-size:20px">${esc(m.title)}</h1>
 <p style="margin:0 0 12px">Hi ${esc(name)},</p>${paras}
@@ -36,21 +39,30 @@ export async function notifyStudent(studentId: string, kind: NotificationKind, m
   try {
     const s = await prisma.student.findUnique({ where: { id: studentId }, select: { fullName: true, email: true, emailVerified: true } });
     if (!s) return;
-    const n = await prisma.notification.create({ data: { studentId, kind, title: m.title, body: m.body, link: m.link ?? "/status" } });
-    if (!s.email || !s.emailVerified) return; // shown in the portal only (SMS later)
+    const n = await prisma.notification.create({ data: { studentId, kind, title: m.title, body: m.body, link: m.link ?? "/status", matchId: m.matchId ?? null, tournamentId: m.tournamentId ?? null } });
+    // In-portal delivery happens by storing it: the student sees it in My account.
+    await prisma.notificationDelivery.create({ data: { notificationId: n.id, channel: "IN_APP", status: "SENT", attempts: 1, lastAttemptAt: new Date() } });
+    // SMS / WhatsApp: no provider is connected, so they are recorded as NOT_CONFIGURED (never as sent).
+    await prisma.notificationDelivery.create({ data: { notificationId: n.id, channel: "SMS", status: "NOT_CONFIGURED" } });
+    if (!s.email || !s.emailVerified) return; // shown in the portal only
     const svc = emailService();
     if (!svc) {
       await prisma.notification.update({ where: { id: n.id }, data: { emailStatus: "NOT_CONFIGURED" } });
+      await prisma.notificationDelivery.create({ data: { notificationId: n.id, channel: "EMAIL", recipient: mask(s.email), status: "NOT_CONFIGURED" } });
       return;
     }
+    const delivery = await prisma.notificationDelivery.create({ data: { notificationId: n.id, channel: "EMAIL", recipient: mask(s.email), status: "PENDING" } });
     const name = s.fullName ?? "athlete";
     try {
       const status = await svc.send({ to: s.email, subject: `${m.title} · ${APP_NAME}`, text: `Hi ${name},\n\n${m.body}\n\n${baseUrl()}${m.link ?? "/status"}`, html: emailHtml(name, m) });
       await prisma.notification.update({ where: { id: n.id }, data: { emailStatus: status } });
+      // DEMO mode doesn't send anything, so it is recorded as such, not as SENT.
+      await prisma.notificationDelivery.update({ where: { id: delivery.id }, data: { status: status === "SENT" ? "SENT" : status === "DEMO" ? "NOT_CONFIGURED" : "FAILED", attempts: 1, lastAttemptAt: new Date(), error: status === "DEMO" ? "Demo mode: email not sent" : null } });
       await audit({ actor: { type: "SYSTEM" }, action: "NOTIFICATION_SENT", studentId, summary: `Email ${status === "DEMO" ? "(demo, not sent)" : "sent"}: ${m.title}` });
     } catch (e) {
       const error = (e instanceof Error ? e.message : String(e)).slice(0, 200);
       await prisma.notification.update({ where: { id: n.id }, data: { emailStatus: "FAILED", emailError: error } });
+      await prisma.notificationDelivery.update({ where: { id: delivery.id }, data: { status: "FAILED", attempts: 1, lastAttemptAt: new Date(), error } });
       await audit({ actor: { type: "SYSTEM" }, action: "NOTIFICATION_SENT", studentId, summary: `Email FAILED: ${m.title} (${error})` });
     }
   } catch (e) {
@@ -81,3 +93,18 @@ export const messages = {
     body: `The sports office has put your registration on hold for a check.\nReason: ${reason}\nOpen My account to see what to do next.`,
   }),
 };
+
+/** Every athlete affected by a match: individual sides and every member of each team. */
+export async function athletesOfMatch(matchId: string): Promise<string[]> {
+  const m = await prisma.match.findUnique({ where: { id: matchId }, select: { homeStudentId: true, awayStudentId: true, homeTeam: { select: { members: { select: { studentId: true } } } }, awayTeam: { select: { members: { select: { studentId: true } } } } } });
+  if (!m) return [];
+  return [...new Set([m.homeStudentId, m.awayStudentId, ...(m.homeTeam?.members ?? []).map((x) => x.studentId), ...(m.awayTeam?.members ?? []).map((x) => x.studentId)].filter((x): x is string => !!x))];
+}
+
+/** Notifies everyone in a match (schedule change, postponement, match call, result). Returns how many were notified. */
+export async function notifyMatch(matchId: string, kind: NotificationKind, m: Message): Promise<number> {
+  const ids = await athletesOfMatch(matchId);
+  const match = await prisma.match.findUnique({ where: { id: matchId }, select: { event: { select: { tournamentId: true } } } });
+  for (const id of ids) await notifyStudent(id, kind, { ...m, matchId, tournamentId: match?.event.tournamentId ?? null });
+  return ids.length;
+}

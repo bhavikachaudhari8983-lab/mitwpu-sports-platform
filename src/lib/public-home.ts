@@ -1,6 +1,8 @@
+import { ACTIVE_STATUSES } from "./tournament-lifecycle";
 // Real data for the public home page. Only public information: names and institutions, never IDs, ages or contacts.
 import { prisma } from "./prisma";
 import { sideOf } from "./competition";
+import { isPublishable } from "./result-status";
 import { registrationWindowProblem } from "./tournaments";
 
 export type PublicSide = { name: string; institution: string } | null;
@@ -11,6 +13,8 @@ export type PublicMatch = {
   home: PublicSide;
   away: PublicSide;
   homeScore: number | null;
+  /** Result workflow status; scores of DISPUTED / UNDER_REVIEW results are withheld (null) on public pages. */
+  resultStatus: string;
   awayScore: number | null;
   winner: string | null; // HOME | AWAY | DRAW
   scheduledAt: string | null;
@@ -50,7 +54,10 @@ function toPublic(m: Row): PublicMatch {
   };
   return {
     id: m.id, eventId: m.eventId, status: m.status, home: side("HOME"), away: side("AWAY"),
-    homeScore: m.homeScore, awayScore: m.awayScore, winner: m.winner, scheduledAt: m.scheduledAt?.toISOString() ?? null,
+    ...(isPublishable(m.resultStatus)
+      ? { homeScore: m.homeScore, awayScore: m.awayScore, winner: m.winner }
+      : { homeScore: null, awayScore: null, winner: null }),
+    resultStatus: m.resultStatus, scheduledAt: m.scheduledAt?.toISOString() ?? null,
     sport: m.event.sport.name, event: m.event.name, round: m.roundLabel,
   };
 }
@@ -62,7 +69,7 @@ export async function getHomeData() {
     loadMatches({ status: "SCHEDULED", scheduledAt: { gte: now }, OR: [{ homeTeamId: { not: null } }, { homeStudentId: { not: null } }] }, { scheduledAt: "asc" }, 4),
     loadMatches({ status: { in: ["COMPLETED", "WALKOVER"] } }, { updatedAt: "desc" }, 4),
     prisma.tournament.findMany({
-      where: { status: "ACTIVE" },
+      where: { status: { in: [...ACTIVE_STATUSES, "ACTIVE"] } },
       orderBy: [{ registrationClosesAt: "asc" }, { startDate: "asc" }],
       include: { events: { where: { active: true }, select: { sport: { select: { name: true } } } } },
     }),

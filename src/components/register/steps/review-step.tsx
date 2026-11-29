@@ -105,6 +105,8 @@ export function ReviewStep({ onGoTo }: StepProps) {
             { label: "PRN / enrollment no.", value: a.prn ? <span className="font-mono">{a.prn}</span> : null },
             { label: "Course & year", value: a.course ? `${a.course}${a.year ? ` · Year ${a.year}` : ""}` : null },
             { label: "APAAR / ABC ID", value: a.apaarId || "Not provided" },
+            { label: "AIU Student ID", value: a.aiuStudentId || "Not provided" },
+            { label: "NSRS ID", value: a.nsrsId || "Not provided" },
             ...(draft.studentType === "OUTSIDE_INDIAN" ? [{ label: "College office email", value: a.collegeOfficeEmail }] : []),
           ]}
         />

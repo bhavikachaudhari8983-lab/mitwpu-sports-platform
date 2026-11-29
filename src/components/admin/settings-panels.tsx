@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { Plus, Trash2 } from "lucide-react";
@@ -10,7 +11,6 @@ import { Badge } from "@/components/ui/badge";
 import { ConfirmDialog } from "@/components/ui/dialog";
 import { useToast } from "@/components/ui/toast";
 import { api } from "@/lib/client-api";
-import { ADMIN_ROLES, ROLE_LABEL, STAFF_ROLES, type StaffRole } from "@/lib/constants";
 import { formatDateTime } from "@/lib/utils";
 
 type Op = Record<string, unknown> & { op: string };
@@ -413,100 +413,11 @@ function SportItem({ sport, ageCategories }: { sport: SportRow; ageCategories: A
 }
 
 // ---------- Staff ----------
-type StaffRow = { id: string; name: string; email: string; role: string; active: boolean; lastLoginAt: string | null; sport: string | null };
-
-export function StaffPanel({ staff, sports, currentId, isSuperAdmin }: { staff: StaffRow[]; sports: Array<{ id: string; name: string }>; currentId: string; isSuperAdmin: boolean }) {
-  // Admin and super-admin accounts can only be managed by a super admin (the server enforces this too).
-  const canManage = (role: string) => isSuperAdmin || !(ADMIN_ROLES as readonly string[]).includes(role);
-  const { run, busy, errors } = useOp();
-  const [add, setAdd] = useState({ name: "", email: "", role: "OFFICIAL" as StaffRole, password: "", sportId: "" });
-  const [reset, setReset] = useState<StaffRow | null>(null);
-  const [pw, setPw] = useState("");
+/** Staff accounts moved to Admin → Users (invitations, status with reasons, roles, reset links, history). */
+export function StaffPanel() {
   return (
     <Section id="staff" title="Staff users">
-      <ul className="divide-y divide-border">
-        {staff.map((u) => (
-          <li key={u.id} className="flex flex-wrap items-center gap-3 py-3">
-            <div className="min-w-0 flex-1">
-              <p className="font-semibold">
-                {u.name} {!u.active && <Badge tone="danger">Deactivated</Badge>}
-              </p>
-              <p className="text-small break-all text-muted">
-                {u.email} · {ROLE_LABEL[u.role as StaffRole] ?? u.role}
-                {u.sport && ` (${u.sport})`} · last login {formatDateTime(u.lastLoginAt)}
-              </p>
-            </div>
-            {canManage(u.role) && (
-              <Button variant="ghost" size="sm" onClick={() => { setPw(""); setReset(u); }}>
-                Reset password
-              </Button>
-            )}
-            {u.id !== currentId && canManage(u.role) && (
-              <Button variant="outline" size="sm" loading={busy === `st-${u.id}`} onClick={() => run({ op: "staff-update", id: u.id, active: !u.active }, u.active ? "Account deactivated" : "Account reactivated", `st-${u.id}`)}>
-                {u.active ? "Deactivate" : "Reactivate"}
-              </Button>
-            )}
-          </li>
-        ))}
-      </ul>
-      <form
-        className="mt-6 grid gap-3 rounded-xl border border-dashed border-border-strong p-4 sm:grid-cols-2"
-        onSubmit={async (e) => {
-          e.preventDefault();
-          if (await run({ op: "staff-add", ...add, sportId: add.sportId || undefined }, "Staff account created")) setAdd({ name: "", email: "", role: "OFFICIAL", password: "", sportId: "" });
-        }}
-      >
-        <p className="font-semibold sm:col-span-2">Add staff user</p>
-        <Field id="st-name" label="Full name" error={errors.name}>
-          <Input {...fieldA11y("st-name", errors.name)} value={add.name} onChange={(e) => setAdd({ ...add, name: e.target.value })} />
-        </Field>
-        <Field id="st-email" label="Email" error={errors.email}>
-          <Input {...fieldA11y("st-email", errors.email)} type="email" inputMode="email" autoComplete="off" value={add.email} onChange={(e) => setAdd({ ...add, email: e.target.value })} />
-        </Field>
-        <Field id="st-role" label="Role">
-          <Select {...fieldA11y("st-role")} value={add.role} onChange={(e) => setAdd({ ...add, role: e.target.value as StaffRole })}>
-            {STAFF_ROLES.filter((r) => canManage(r)).map((r) => (
-              <option key={r} value={r}>
-                {ROLE_LABEL[r]}
-              </option>
-            ))}
-          </Select>
-        </Field>
-        {add.role === "COACH" && (
-          <Field id="st-sport" label="Coach's sport" error={errors.sportId}>
-            <Select {...fieldA11y("st-sport", errors.sportId)} value={add.sportId} onChange={(e) => setAdd({ ...add, sportId: e.target.value })}>
-              <option value="">Choose…</option>
-              {sports.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.name}
-                </option>
-              ))}
-            </Select>
-          </Field>
-        )}
-        <Field id="st-password" label="Initial password" error={errors.password} hint="10+ characters with upper, lower case and a number">
-          <Input {...fieldA11y("st-password", errors.password, true)} type="password" autoComplete="new-password" value={add.password} onChange={(e) => setAdd({ ...add, password: e.target.value })} />
-        </Field>
-        <div className="flex items-end">
-          <Button type="submit" loading={busy === "staff-add"} icon={<Plus className="size-4" aria-hidden />}>
-            Create account
-          </Button>
-        </div>
-      </form>
-      <ConfirmDialog
-        open={!!reset}
-        onClose={() => setReset(null)}
-        title={`Reset password for ${reset?.name ?? ""}`}
-        confirmLabel="Set password"
-        loading={busy === "staff-update"}
-        onConfirm={async () => {
-          if (reset && (await run({ op: "staff-update", id: reset.id, password: pw }, "Password reset"))) setReset(null);
-        }}
-      >
-        <Field id="reset-pw" label="New password" error={errors.password} hint="10+ characters with upper, lower case and a number">
-          <Input {...fieldA11y("reset-pw", errors.password, true)} type="password" autoComplete="new-password" value={pw} onChange={(e) => setPw(e.target.value)} />
-        </Field>
-      </ConfirmDialog>
+      <p className="text-small text-muted">Staff accounts are managed in <Link href="/admin/users" className="font-semibold underline underline-offset-4">Users</Link>: invite people, suspend or reactivate accounts with a reason, change roles, send password-reset links and see each account&apos;s history.</p>
     </Section>
   );
 }

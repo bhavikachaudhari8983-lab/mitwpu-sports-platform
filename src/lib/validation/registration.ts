@@ -60,6 +60,9 @@ export const academicSchema = z.object({
     .transform((s) => s.replace(/\s/g, ""))
     .pipe(z.string().regex(/^(\d{12})?$/, "APAAR/ABC ID is 12 digits"))
     .optional(),
+  /** AIU Sports Management System Student ID (sports.aiu.ac.in). Required only for AIU tournaments (checked on submit). */
+  aiuStudentId: z.string().trim().toUpperCase().regex(/^[A-Z0-9/-]{4,30}$/, "Enter your AIU Student ID as shown on your AIU ID card").optional(),
+  nsrsId: z.string().trim().toUpperCase().regex(/^[A-Z0-9/-]{4,30}$/, "Enter your NSRS ID").optional(),
   collegeOfficeEmail: email.optional(),
 });
 

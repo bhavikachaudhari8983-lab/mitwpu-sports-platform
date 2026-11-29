@@ -27,14 +27,22 @@ export function LogoMark({ size = 64, className, priority, alt = "", tone = "col
 }
 
 /**
- * Header lock-up: MIT-WPU logo, a rule, then "Department of Sports". The logo is at least 60 px tall
+ * Header lock-up: MIT-WPU logo, a rule, then "Sports & Gymkhana". The logo is at least 60 px tall
  * (Brand Book 2026 minimum digital size) and keeps clear space on every side via the gap.
  * `stacked`: always the narrow layout (sidebars); "mobile" (default): narrow below 640px.
  */
 export function Logo({ className, href = "/", stacked = "mobile", tone = "color" }: { className?: string; href?: string; stacked?: boolean | "mobile"; tone?: "color" | "white" }) {
   return (
     <Link href={href} className={cn("flex min-h-11 items-center gap-3", className)} aria-label={`${APP_NAME} home`}>
-      <LogoMark size={66} priority tone={tone} />
+      {tone === "white" ? (
+        <LogoMark size={66} priority tone="white" />
+      ) : (
+        <>
+          {/* Colour logo on light surfaces; white logo in dark mode (Brand Book: never colour on dark). */}
+          <LogoMark size={66} priority tone="color" className="dark:hidden" />
+          <LogoMark size={66} priority tone="white" className="hidden dark:block" />
+        </>
+      )}
       <span aria-hidden className={cn("h-11 w-px", tone === "white" ? "bg-white/40" : "bg-border-strong")} />
       <span className={cn("flex flex-col font-heading leading-tight", tone === "white" ? "text-white" : "text-primary")}>
         <span className={cn("font-black tracking-tight", stacked === true ? "text-base" : "text-base sm:text-xl")}>{DEPARTMENT_NAME}</span>

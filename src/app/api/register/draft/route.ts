@@ -47,6 +47,8 @@ export const PATCH = route(async (req) => {
     take("course", s.course, isOurIndian);
     take("year", s.year, isOurIndian);
     take("apaarId", s.apaarId);
+    take("aiuStudentId", s.aiuStudentId);
+    take("nsrsId", s.nsrsId);
     take("collegeOfficeEmail", s.collegeOfficeEmail, student.studentType !== "OUTSIDE_INDIAN");
     if (typeof data.prn === "string") {
       const clash = await prisma.student.findFirst({ where: { prn: data.prn, NOT: { id: student.id } }, select: { id: true } });

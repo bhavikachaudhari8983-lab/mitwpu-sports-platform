@@ -14,6 +14,7 @@ import { getSettings } from "./settings";
 import { institutionOf } from "./competition";
 import { APP_NAME, CERT_LABEL, MEDAL_FOR_POSITION, type CertKind } from "./constants";
 import { formatDob } from "./utils";
+import { fromLegacyStatus } from "./tournament-lifecycle";
 
 const ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 
@@ -53,15 +54,19 @@ export async function issueForEvent(eventId: string, actor: Actor & { type: "STA
   const ev = await prisma.event.findUnique({ where: { id: eventId }, include: { sport: true, tournament: true } });
   if (!ev) throw new ApiError(404, "Event not found");
   if (!ev.resultsFinal) throw new ApiError(409, "Finalise the results first, so medal certificates are correct.");
+  // Winner certificates only once the tournament's results are verified (lifecycle stage), not just this event's podium.
+  const stage = ev.tournament ? fromLegacyStatus(ev.tournament.status, ev.tournament.registrationClosesAt) : null;
+  const medalsAllowed = !stage || ["RESULTS_VERIFIED", "CERTIFICATES_ISSUED", "ARCHIVED"].includes(stage);
   const settings = await getSettings();
   const student = { select: { id: true, fullName: true, universityName: true, status: true, school: { select: { name: true } } } } as const;
   const [regs, placings] = await Promise.all([
-    prisma.registration.findMany({ where: { eventId, student: { status: "APPROVED" } }, include: { weightCategory: true, student } }),
+    // Withdrawn, rejected, disqualified or waitlisted entries get no participation certificate.
+    prisma.registration.findMany({ where: { eventId, student: { status: "APPROVED" }, status: { notIn: ["WITHDRAWN", "REJECTED", "DISQUALIFIED", "WAITLISTED", "INCOMPLETE"] } }, include: { weightCategory: true, student } }),
     prisma.placing.findMany({ where: { eventId, position: { lte: 3 } }, include: { student, team: { include: { members: { include: { student } } } } } }),
   ]);
   const wanted: Array<{ s: { id: string; fullName: string | null; universityName: string | null; school: { name: string } | null }; kind: CertKind; division: string | null }> = [];
   for (const r of regs) wanted.push({ s: r.student, kind: "PARTICIPATION", division: ev.sport.isWeightCategory ? r.weightCategory?.name ?? null : null });
-  for (const p of placings) {
+  for (const p of medalsAllowed ? placings : []) {
     const kind = MEDAL_FOR_POSITION[p.position];
     if (p.student) wanted.push({ s: p.student, kind, division: p.division });
     for (const m of p.team?.members ?? []) if (m.student.status === "APPROVED") wanted.push({ s: m.student, kind, division: p.division });
@@ -83,8 +88,65 @@ export async function issueForEvent(eventId: string, actor: Actor & { type: "STA
     await prisma.certificate.create({ data: { ...base, studentId: w.s.id, eventId, issuedById: actor.id, signature: signatureOf(base) } });
     issued++;
   }
-  await audit({ actor, action: "CERTIFICATE_ISSUED", entityType: "Event", entityId: eventId, summary: `${issued} certificate${issued === 1 ? "" : "s"} issued for ${ev.sport.name} · ${ev.name}`, ip });
+  await audit({ actor, action: "CERTIFICATE_ISSUED", entityType: "Event", entityId: eventId, summary: `${issued} certificate${issued === 1 ? "" : "s"} issued for ${ev.sport.name} · ${ev.name}${medalsAllowed ? "" : " (participation only: medal certificates wait until the tournament's results are verified)"}`, ip });
   return issued;
+}
+
+/**
+ * Certificate for someone who isn't a placed athlete: an official, referee, volunteer or organiser (by staff account or
+ * a volunteer's name), or an individual award to an athlete (e.g. "Best Player"). Awards wait for verified results.
+ */
+export async function issuePersonCertificate(
+  input: { eventId: string; kind: "AWARD" | "OFFICIAL" | "REFEREE" | "VOLUNTEER" | "ORGANISER"; staffId?: string | null; volunteerName?: string | null; studentId?: string | null; institution?: string | null; awardName?: string | null },
+  actor: Actor & { type: "STAFF" },
+  ip: string | null,
+) {
+  const ev = await prisma.event.findUnique({ where: { id: input.eventId }, include: { sport: true, tournament: true } });
+  if (!ev) throw new ApiError(404, "Event not found");
+  const settings = await getSettings();
+  let recipient = "", institution = input.institution?.trim() || settings.meetName, recipientRef: string | null = null, studentId: string | null = null;
+  if (input.kind === "AWARD") {
+    if (!input.studentId || !input.awardName?.trim()) throw new ApiError(400, "Choose the athlete and name the award.", { awardName: "Required" });
+    const stage = ev.tournament ? fromLegacyStatus(ev.tournament.status, ev.tournament.registrationClosesAt) : null;
+    if (!ev.resultsFinal || (stage && !["RESULTS_VERIFIED", "CERTIFICATES_ISSUED", "ARCHIVED"].includes(stage))) throw new ApiError(409, "Award certificates are issued only after results are verified.");
+    const s = await prisma.student.findUnique({ where: { id: input.studentId }, select: { id: true, fullName: true, status: true, universityName: true, school: { select: { name: true } } } });
+    if (!s || s.status !== "APPROVED") throw new ApiError(409, "Awards go to approved athletes only.");
+    recipient = s.fullName ?? "—"; institution = institutionOf(s); studentId = s.id;
+  } else if (input.staffId) {
+    const st = await prisma.staffUser.findUnique({ where: { id: input.staffId } });
+    if (!st) throw new ApiError(404, "Staff member not found");
+    recipient = st.name; recipientRef = st.id; institution = input.institution?.trim() || st.institution || "MIT World Peace University";
+  } else if (input.volunteerName?.trim()) {
+    recipient = input.volunteerName.trim().slice(0, 80); recipientRef = `volunteer:${recipient}`;
+  } else throw new ApiError(400, "Choose a staff member or enter the volunteer's name.");
+  const what = input.kind === "AWARD" ? `${input.awardName!.trim()} — ` : "";
+  const base = {
+    code: await newCode(), recipient, institution,
+    title: `${what}${ev.sport.name} · ${ev.name} — ${ev.tournament?.name ?? settings.meetName}`,
+    kind: input.kind, division: null, issuedAt: new Date(Math.floor(Date.now() / 1000) * 1000),
+  };
+  const dup = await prisma.certificate.findFirst({ where: { eventId: ev.id, kind: input.kind, recipient, revokedAt: null, title: base.title } });
+  if (dup) throw new ApiError(409, `A valid certificate already exists (${dup.code}). Reissue it instead.`);
+  const c = await prisma.certificate.create({ data: { ...base, studentId, recipientRef, awardName: input.awardName?.trim() || null, eventId: ev.id, issuedById: actor.id, signature: signatureOf(base) } });
+  await audit({ actor, action: "CERTIFICATE_ISSUED", studentId, entityType: "Certificate", entityId: c.id, summary: `${CERT_LABEL[input.kind]} (${input.kind.toLowerCase()}) issued to ${recipient}: ${base.title}`, ip });
+  return c;
+}
+
+/** Revokes a certificate (if still valid) and issues a corrected copy with a new code that points back to it. */
+export async function reissueCertificate(code: string, reason: string, changes: { recipient?: string | null; institution?: string | null }, actor: Actor & { type: "STAFF" }, ip: string | null) {
+  const old = await prisma.certificate.findUnique({ where: { code } });
+  if (!old) throw new ApiError(404, "Certificate not found");
+  if (reason.trim().length < 5) throw new ApiError(400, "Give a reason for reissuing.", { reason: "Required" });
+  if (!old.revokedAt) await revokeCertificate(code, `Reissued: ${reason.trim()}`, actor, ip);
+  const base = {
+    code: await newCode(), recipient: changes.recipient?.trim() || old.recipient, institution: changes.institution?.trim() || old.institution,
+    title: old.title, kind: old.kind, division: old.division, issuedAt: new Date(Math.floor(Date.now() / 1000) * 1000),
+  };
+  const c = await prisma.certificate.create({
+    data: { ...base, studentId: old.studentId, recipientRef: old.recipientRef, awardName: old.awardName, eventId: old.eventId, issuedById: actor.id, signature: signatureOf(base), reissuedFromId: old.id },
+  });
+  await audit({ actor, action: "CERTIFICATE_ISSUED", studentId: old.studentId, entityType: "Certificate", entityId: c.id, summary: `Certificate ${old.code} reissued as ${c.code}: ${reason.trim()}`, before: { recipient: old.recipient, institution: old.institution }, after: { recipient: base.recipient, institution: base.institution }, reason, ip });
+  return c;
 }
 
 export async function revokeCertificate(code: string, reason: string, actor: Actor, ip: string | null) {
@@ -121,6 +183,15 @@ const KIND_COLOUR: Record<CertKind, [number, number, number]> = {
   GOLD: [0.78, 0.6, 0.1],
   SILVER: [0.55, 0.58, 0.62],
   BRONZE: [0.66, 0.4, 0.2],
+  AWARD: [0.78, 0.4, 0.0],
+  OFFICIAL: [0.067, 0.275, 0.561],
+  REFEREE: [0.067, 0.275, 0.561],
+  VOLUNTEER: [0.18, 0.49, 0.2],
+  ORGANISER: [0.067, 0.275, 0.561],
+};
+const VERB: Record<CertKind, string> = {
+  PARTICIPATION: "took part in", GOLD: "won the gold medal in", SILVER: "won the silver medal in", BRONZE: "won the bronze medal in",
+  AWARD: "received the award", OFFICIAL: "served as an official at", REFEREE: "refereed at", VOLUNTEER: "volunteered at", ORGANISER: "served on the organising team of",
 };
 
 /** A4 landscape PDF with a QR code that opens the public verification page. */
@@ -154,13 +225,13 @@ export async function renderCertificatePdf(c: Certificate): Promise<Uint8Array> 
     const lw = 250, lh = (lw * logo.height) / logo.width;
     page.drawImage(logo, { x: (W - lw) / 2, y: H - 62 - lh, width: lw, height: lh });
   }
-  centre("DEPARTMENT OF SPORTS", H - 152, 13, lato.black, rgb(0.067, 0.275, 0.561));
+  centre("SPORTS & GYMKHANA", H - 152, 13, lato.black, rgb(0.067, 0.275, 0.561));
   page.drawRectangle({ x: W / 2 - 40, y: H - 162, width: 80, height: 2.5, color: rgb(1, 0.647, 0) });
   centre(CERT_LABEL[c.kind as CertKind] ?? c.kind, H - 205, 34, lato.black, accent);
   centre("This certifies that", H - 245, 13, font, muted);
   centre(c.recipient, H - 290, 30, bold);
   centre(c.institution, H - 318, 13, font, muted);
-  centre(c.kind === "PARTICIPATION" ? "took part in" : `won the ${c.kind.toLowerCase()} medal in`, H - 352, 13, font, muted);
+  centre(VERB[c.kind as CertKind] ?? "took part in", H - 352, 13, font, muted);
   const title = clean(c.title);
   const [line1, line2] = title.length > 70 ? [title.slice(0, title.lastIndexOf(" ", 70)), title.slice(title.lastIndexOf(" ", 70) + 1)] : [title, ""];
   centre(line1, H - 380, 15, bold);

@@ -14,9 +14,13 @@ import { Alert, Badge, StatusBadge } from "@/components/ui/badge";
 import { PhotoCompare } from "@/components/admin/photo-compare";
 import { DocumentViewer } from "@/components/admin/document-viewer";
 import { StudentActions } from "@/components/admin/student-actions";
+import { ParticipantStatusControl } from "@/components/admin/users-panels";
 import { AuditList } from "@/components/admin/audit-list";
 import { ReviewPresence } from "@/components/admin/review-presence";
 import { DecisionButtons } from "@/components/admin/decision-buttons";
+import { EntriesPanel, VerificationChecklist, type ChecklistView, type EntryView } from "@/components/admin/verification-panel";
+import { checklistFor } from "@/lib/verification-checklist";
+import { ENTRY_LABEL, ENTRY_STATUSES, canMoveEntry, type EntryStatus } from "@/lib/entries";
 
 export const metadata: Metadata = { title: "Student" };
 
@@ -30,7 +34,7 @@ export default async function StudentDetail({ params }: { params: Promise<{ id: 
       checks: { orderBy: { createdAt: "asc" } },
       college: true,
       school: { include: { campus: true } },
-      registrations: { include: { event: { include: { sport: true } }, weightCategory: true } },
+      registrations: { include: { event: { include: { sport: true, tournament: { select: { entryFee: true } } } }, weightCategory: true } },
       measurements: { orderBy: { createdAt: "desc" }, include: { measuredBy: { select: { name: true } } } },
       weighIns: { orderBy: { createdAt: "desc" }, include: { event: true, recordedBy: { select: { name: true } } } },
       dobCorrections: { where: { status: "PENDING" } },
@@ -47,6 +51,14 @@ export default async function StudentDetail({ params }: { params: Promise<{ id: 
   const { ageCategory } = await getAgeCategory(s.dob);
   const status = isStatus(s.status) ? s.status : "DRAFT";
   const blockers = status === "VERIFIED" ? [] : verificationBlockers({ ...s, measurements: s.measurements.slice(0, 1) });
+  const checklist: ChecklistView[] = (await checklistFor(s.id)).map((r) => ({ ...r, at: r.at ? formatDateTime(r.at) : null, history: r.history.map((x) => ({ ...x, at: formatDateTime(x.at) })) }));
+  const entryHistory = await prisma.registrationHistory.findMany({ where: { registrationId: { in: s.registrations.map((r) => r.id) } }, orderBy: { createdAt: "desc" } });
+  const entries: EntryView[] = s.registrations.map((r) => ({
+    id: r.id, label: `${r.event.sport.name} · ${r.event.name}${r.weightCategory ? ` · ${r.weightCategory.name}` : ""}`, regNumber: r.regNumber, status: r.status,
+    statusLabel: ENTRY_LABEL[r.status as EntryStatus] ?? r.status, reason: r.statusReason, feePaid: r.feePaid, fee: r.event.tournament?.entryFee ?? null,
+    moves: ENTRY_STATUSES.filter((to) => canMoveEntry(r.status, to)).map((to) => ({ to, label: ENTRY_LABEL[to] })),
+    history: entryHistory.filter((x) => x.registrationId === r.id).map((x) => ({ from: x.fromStatus, to: x.toStatus, reason: x.reason, by: x.actorName, at: formatDateTime(x.createdAt) })),
+  }));
   const approveBlockers = s.studentType === "OUTSIDE_INDIAN" && !s.college?.trusted ? ["college not confirmed"] : [];
 
   const docs = s.documents.filter((d) => isDocType(d.type));
@@ -233,21 +245,25 @@ export default async function StudentDetail({ params }: { params: Promise<{ id: 
                   { label: "PRN / enrollment", value: s.prn ? <span className="font-mono">{s.prn}</span> : "—" },
                   { label: "Course", value: s.course ? `${s.course}${s.year ? ` · Year ${s.year}` : ""}` : "—" },
                   { label: "APAAR / ABC ID", value: s.apaarId || "—" },
+                  { label: "AIU Student ID", value: s.aiuStudentId ? `${s.aiuStudentId}${s.aiuCheckedAt ? " (checked)" : " (not yet checked)"}` : "—" },
+                  { label: "NSRS ID", value: s.nsrsId || "—" },
                   { label: "Playing position", value: s.playingPosition || "—" },
                 ]}
               />
-              <div>
-                <p className="mb-2 text-small text-muted">Events</p>
-                <ul className="space-y-1">
-                  {s.registrations.map((r) => (
-                    <li key={r.id} className="rounded-lg bg-surface-2 px-3 py-2">
-                      {r.event.sport.name} · {r.event.name}
-                      {r.weightCategory && <span className="text-muted"> · {r.weightCategory.name}</span>}
-                    </li>
-                  ))}
-                  {s.registrations.length === 0 && <li className="text-muted">None</li>}
-                </ul>
-              </div>
+            </CardBody>
+          </Card>
+
+          <Card>
+            <CardHeader title="Event entries" description="Each entry has its own status and registration number. Athletes see every decision and its reason." />
+            <CardBody>
+              <EntriesPanel studentId={s.id} entries={entries} />
+            </CardBody>
+          </Card>
+
+          <Card>
+            <CardHeader title="Verification checklist" description="Record each check. Failed checks or open correction requests block verification; overrides need a reason and are logged." />
+            <CardBody>
+              <VerificationChecklist studentId={s.id} rows={checklist} />
             </CardBody>
           </Card>
 
@@ -356,6 +372,13 @@ export default async function StudentDetail({ params }: { params: Promise<{ id: 
           </Card>
         </div>
       </div>
+
+      <Card>
+        <CardHeader title="Sign-in access" description={s.accountStatus === "ACTIVE" ? "The participant can sign in. Suspending stops sign-in at once; registrations, documents and results are kept." : `Suspended: ${s.accountStatusReason ?? "no reason recorded"}`} />
+        <CardBody>
+          <ParticipantStatusControl studentId={s.id} status={s.accountStatus} />
+        </CardBody>
+      </Card>
 
       <Card>
         <CardHeader title="Audit history" description="Most recent first" />

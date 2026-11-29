@@ -73,6 +73,7 @@ export function ssoPrompt(sso: UniversitySso): { label: string; exampleDomain: s
 
 /** Error codes shown on /status or /register after a failed university sign-in. */
 export const SSO_ERRORS: Record<string, string> = {
+  suspended: "This account is suspended. Contact the sports office.",
   "wrong-domain": "Please use your university Google account (your college email), not a personal Gmail. If your university isn't listed, sign in with your mobile number or email instead.",
   "not-found": "We couldn't find your email in the university student records. Sign in with your PRN instead, or contact the sports office.",
   failed: "University sign-in didn't complete. Please try again, or sign in with your mobile number or email.",

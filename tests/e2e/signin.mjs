@@ -178,24 +178,25 @@ export async function signinSuite(browser) {
   await t.step("Deactivated staff can't sign in; reactivated can", a, async () => {
     const ad = await newPage(browser);
     await staffLogin(ad, "admin", "/admin");
-    await go(ad, "/admin/settings#staff");
-    await ad.waitForSelector("#staff");
-    const toggle = async (expect) => {
+    await go(ad, "/admin/users?q=medical%40mitwpu.example");
+    const href = await ad.$eval('a[href^="/admin/users/c"]', (x) => x.getAttribute("href"));
+    await go(ad, href);
+    const setStatus = async (to, label) => {
       await front(ad);
-      const btn = await ad.evaluateHandle(() => [...document.querySelectorAll("#staff li")].find((li) => li.innerText.includes("medical@mitwpu.example"))?.querySelectorAll("button")[1]);
-      const label = await btn.evaluate((b) => b?.innerText.trim() ?? "");
-      if (label !== expect) throw new Error(`expected “${expect}”, got “${label}”`);
-      await btn.click();
-      await waitText(ad, expect === "Deactivate" ? "Account deactivated" : "Account reactivated");
+      await ad.select("#st-to", to);
+      await ad.type("#st-reason", `E2E: ${label}`);
+      await click(ad, "form button[type=submit]", "Apply");
+      await waitText(ad, "Account status changed");
+      await go(ad, href);
     };
-    await toggle("Deactivate");
+    await setStatus("DEACTIVATED", "deactivate");
     const m = await newPage(browser);
     await go(m, "/staff/login");
     await m.type("#email", "medical@mitwpu.example");
     await m.type("#password", "Medical@12345");
     await click(m, "form button[type=submit]", "Sign in");
-    await waitText(m, "incorrect");
-    await toggle("Reactivate");
+    await waitText(m, "no longer active");
+    await setStatus("ACTIVE", "reactivate");
     await go(m, "/staff/login");
     await m.type("#email", "medical@mitwpu.example");
     await m.type("#password", "Medical@12345");

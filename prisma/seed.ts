@@ -17,7 +17,9 @@ import { DEFAULT_SETTINGS } from "../src/lib/settings";
 import { normaliseName } from "../src/lib/utils";
 import { UNIVERSITY_NAME } from "../src/lib/constants";
 import { schoolCodeFor } from "../src/services/mock/erp";
-import { finaliseResults, generateFixtures, recordResult, applyLiveTaps } from "../src/lib/competition";
+import { finaliseResults, generateFixtures, recordResult } from "../src/lib/competition";
+import { syncScoreEvents } from "../src/lib/live-scoring";
+import { upgradeToTms } from "../src/lib/upgrade";
 import { issueForEvent } from "../src/lib/certificates";
 import { sendAnnouncement } from "../src/lib/announcements";
 
@@ -158,7 +160,7 @@ async function main() {
     data: {
       name: DEFAULT_SETTINGS.meetName, slug: "mitwpu-inter-university-games-2026", season: "2026-27",
       startDate: "2026-12-01", endDate: "2026-12-10",
-      registrationOpensAt: new Date(Date.now() - 30 * day), registrationClosesAt: new Date(Date.now() + 60 * day), status: "ACTIVE",
+      registrationOpensAt: new Date(Date.now() - 30 * day), registrationClosesAt: new Date(Date.now() + 60 * day), status: "REGISTRATION_OPEN",
     },
   });
   await prisma.event.updateMany({ where: { tournamentId: null }, data: { tournamentId: current.id } });
@@ -443,7 +445,13 @@ async function main() {
   const fm = await prisma.match.findMany({ where: { eventId: football.id }, orderBy: [{ round: "asc" }, { slot: "asc" }] });
   const scores: Array<[number, number]> = [[2, 1], [0, 0], [3, 2], [1, 1]];
   for (let k = 0; k < 4; k++) await recordResult(fm[k].id, { homeScore: scores[k][0], awayScore: scores[k][1] }, official, null);
-  await applyLiveTaps(fm[4].id, [{ clientId: "seed-tap-1", side: "HOME", delta: 1, at: new Date(Date.now() - 600000).toISOString() }, { clientId: "seed-tap-2", side: "AWAY", delta: 1, at: new Date(Date.now() - 300000).toISOString() }, { clientId: "seed-tap-3", side: "HOME", delta: 1, at: new Date().toISOString() }], official);
+  // A live match scored from a (demo) phone: goal, goal, goal as sport events, synced like a real device.
+  const t0 = Date.now();
+  await syncScoreEvents(fm[4].id, "seed-device-001", [
+    { id: "seed-ev-0001", seq: 1, kind: "SCORE", side: "HOME", value: 1, at: new Date(t0 - 600000).toISOString() },
+    { id: "seed-ev-0002", seq: 2, kind: "SCORE", side: "AWAY", value: 1, at: new Date(t0 - 300000).toISOString() },
+    { id: "seed-ev-0003", seq: 3, kind: "SCORE", side: "HOME", value: 1, at: new Date(t0).toISOString() },
+  ], official);
 
   // b) Badminton women's singles: knockout, finished, certificates issued.
   const badminton = eventOf("Badminton", "FEMALE", "Singles");
@@ -504,10 +512,16 @@ async function main() {
     await prisma.auditLog.create({ data: { actorType: "STAFF", actorId: staff[s.email], actorName: s.name, actorRole: s.role, action: "LOGIN", summary: "Signed in", createdAt: daysAgo(1) } });
   }
 
+  // Entries, lifecycle and result statuses in the tournament-system format.
+  await upgradeToTms();
+  // A demo team manager for a visiting college (registers squads at /manager).
+  await prisma.staffUser.upsert({ where: { email: "manager@coep.example" }, update: {}, create: { email: "manager@coep.example", name: "Meera Manager (demo, COEP)", role: "TEAM_MANAGER", institution: "COEP Technological University", passwordHash: await bcrypt.hash("Manager@12345", 10) } });
+
   const count = await prisma.student.count();
   console.log(`\n✔ Seeded ${count} student profiles, ${sports.length} sports, ${DEMO_STAFF.length} staff users.`);
   console.log("\nDemo staff logins (fictional):");
   for (const s of DEMO_STAFF) console.log(`  ${s.role.padEnd(9)} ${s.email.padEnd(32)} ${s.password}`);
+  console.log(`  TEAM_MGR  ${"manager@coep.example".padEnd(32)} Manager@12345`);
   console.log(`\nApproved student with QR: Aarav Kulkarni (PRN SS23CS001, mobile ${erp("SS23CS001").phone})`);
 }
 

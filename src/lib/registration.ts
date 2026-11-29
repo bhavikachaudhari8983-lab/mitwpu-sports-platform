@@ -322,6 +322,8 @@ export async function getDraftDto(studentId: string): Promise<RegistrationDraft 
       course: s.course,
       year: s.year,
       apaarId: s.apaarId,
+      aiuStudentId: s.aiuStudentId,
+      nsrsId: s.nsrsId,
       collegeOfficeEmail: s.collegeOfficeEmail,
       prnLocked: s.studentType === "OUR_INDIAN",
       universityLocked: s.isOurUniversity,

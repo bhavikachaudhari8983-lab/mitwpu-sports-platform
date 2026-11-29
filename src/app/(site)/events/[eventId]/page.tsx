@@ -10,6 +10,8 @@ import { Badge } from "@/components/ui/badge";
 import { StandingsTable } from "@/components/competition/standings-table";
 import { AutoRefresh } from "@/components/competition/auto-refresh";
 import { StatusPill } from "@/components/ui/status-pill";
+import { isPublishable } from "@/lib/result-status";
+import { BracketView, type BracketMatch } from "@/components/competition/bracket-view";
 
 export const dynamic = "force-dynamic";
 
@@ -34,6 +36,13 @@ export default async function PublicEvent({ params }: { params: Promise<{ eventI
   const real = matches.filter((m) => !m.bye);
   const live = real.some((m) => m.status === "LIVE");
   const divisions = [...new Set(real.map((m) => m.division ?? null))];
+  // Bracket boxes (knockout stages only; byes included so the tree lines up).
+  const bracketOf = (d: string | null) =>
+    matches
+      .filter((m) => (m.division ?? null) === d && !m.group)
+      .map((m): BracketMatch => ({ id: m.id, round: m.round, roundLabel: m.roundLabel, slot: m.slot, bracket: m.bracket, home: sideOf(m, "HOME")?.name ?? null, away: sideOf(m, "AWAY")?.name ?? null, homeScore: m.homeScore, awayScore: m.awayScore, winner: m.winner, bye: m.bye, status: m.status, publishable: isPublishable(m.resultStatus) }));
+  const showBracket = ev.format === "KNOCKOUT" || ev.format === "GROUPS_KNOCKOUT" || ev.format === "DOUBLE_ELIMINATION";
+
 
   return (
     <div className="mx-auto max-w-5xl space-y-6 px-4 py-8 pb-24 sm:px-6 sm:py-12">
@@ -79,14 +88,35 @@ export default async function PublicEvent({ params }: { params: Promise<{ eventI
 
       {divisions.map((d) => {
         const ms = real.filter((m) => (m.division ?? null) === d);
+        const bm = showBracket ? bracketOf(d) : [];
         return (
           <div key={d ?? "all"} className="space-y-4">
             {d && <h2 className="text-xl">{d}</h2>}
-            {ev.format === "LEAGUE" && (
+            {bm.length > 0 && (
+              <Card>
+                <CardHeader title="Bracket" />
+                <CardBody className="space-y-6">
+                  {ev.format === "DOUBLE_ELIMINATION" ? (
+                    <>
+                      <BracketView title="Winners' bracket" matches={bm.filter((m) => m.bracket === "WINNERS")} />
+                      <BracketView title="Losers' bracket" matches={bm.filter((m) => m.bracket === "LOSERS")} />
+                      <BracketView title="Grand final" matches={bm.filter((m) => m.bracket === "FINAL")} />
+                    </>
+                  ) : (
+                    <BracketView matches={bm} />
+                  )}
+                </CardBody>
+              </Card>
+            )}
+            {(ev.format === "LEAGUE" || ev.format === "SWISS" || ev.format === "GROUPS_KNOCKOUT") && (
               <Card>
                 <CardHeader title="Standings" />
-                <CardBody>
-                  <StandingsTable rows={standings(ms, ev.pointsWin, ev.pointsDraw)} caption={`${ev.name} standings`} />
+                <CardBody className="space-y-4">
+                  {ev.format !== "GROUPS_KNOCKOUT" && <StandingsTable rows={standings(ms, ev.pointsWin, ev.pointsDraw, ev.tieBreakers?.split(","))} caption={`${ev.name} standings`} />}
+                  {ev.format === "GROUPS_KNOCKOUT" &&
+                    [...new Set(ms.map((m) => m.group).filter((g): g is string => !!g))].sort().map((g) => (
+                      <StandingsTable key={g} rows={standings(ms.filter((m) => m.group === g), ev.pointsWin, ev.pointsDraw, ev.tieBreakers?.split(","))} caption={`Group ${g}`} />
+                    ))}
                 </CardBody>
               </Card>
             )}
@@ -107,12 +137,19 @@ export default async function PublicEvent({ params }: { params: Promise<{ eventI
                       </p>
                       {m.statusReason && (m.status === "POSTPONED" || m.status === "CANCELLED") && <p className="text-small text-warning-fg">{m.statusReason}</p>}
                       <p className="mt-1 flex items-center gap-3">
-                        <span className={cn("min-w-0 flex-1 break-words", m.winner === "HOME" && "font-semibold")}>{h?.name ?? <span className="text-muted italic">To be decided</span>}</span>
+                        <span className={cn("min-w-0 flex-1 break-words", m.winner === "HOME" && isPublishable(m.resultStatus) && "font-semibold")}>{h?.name ?? <span className="text-muted italic">To be decided</span>}</span>
                         <span className="shrink-0 font-mono font-semibold tabular">
-                          {m.homeScore ?? "–"} : {m.awayScore ?? "–"}
-                          {m.homeTiebreak != null && <span className="text-small font-normal text-muted"> ({m.homeTiebreak}–{m.awayTiebreak})</span>}
+                          {isPublishable(m.resultStatus) ? (
+                            <>
+                              {m.homeScore ?? "–"} : {m.awayScore ?? "–"}
+                              {m.homeTiebreak != null && <span className="text-small font-normal text-muted"> ({m.homeTiebreak}–{m.awayTiebreak})</span>}
+                              {m.resultStatus === "PENDING_CONFIRMATION" && <span className="text-small font-normal text-muted"> unconfirmed</span>}
+                            </>
+                          ) : (
+                            <span className="text-small font-normal text-warning-fg">Result under review</span>
+                          )}
                         </span>
-                        <span className={cn("min-w-0 flex-1 text-right break-words", m.winner === "AWAY" && "font-semibold")}>{a?.name ?? <span className="text-muted italic">To be decided</span>}</span>
+                        <span className={cn("min-w-0 flex-1 text-right break-words", m.winner === "AWAY" && isPublishable(m.resultStatus) && "font-semibold")}>{a?.name ?? <span className="text-muted italic">To be decided</span>}</span>
                       </p>
                     </li>
                   );

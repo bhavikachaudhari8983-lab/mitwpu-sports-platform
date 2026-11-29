@@ -24,6 +24,8 @@ import {
   Trophy,
   Users,
   X,
+  UserCog,
+  KeyRound,
 } from "lucide-react";
 import { Logo } from "./logo";
 import { ThemeToggle } from "./theme-toggle";
@@ -45,8 +47,11 @@ const NAV: NavItem[] = [
   { href: "/score", label: "Live scoring", icon: Radio, roles: ["ADMIN", "OFFICIAL"] },
   { href: "/medical", label: "Medical", icon: HeartPulse, roles: ["MEDICAL"] },
   { href: "/coach", label: "My players", icon: Users, roles: ["COACH"] },
+  { href: "/manager", label: "My teams", icon: Users, roles: ["TEAM_MANAGER"] },
+  { href: "/admin/users", label: "Users", icon: UserCog, roles: ["ADMIN"] },
   { href: "/admin/audit", label: "Audit log", icon: ScrollText, roles: ["ADMIN"] },
   { href: "/admin/settings", label: "Settings", icon: Settings, roles: ["ADMIN"] },
+  { href: "/account", label: "My access", icon: KeyRound, roles: ["ADMIN", "OFFICIAL", "MEDICAL", "COACH", "TEAM_MANAGER"] },
 ];
 
 const COLLAPSE_KEY = "srp-sidebar-collapsed";

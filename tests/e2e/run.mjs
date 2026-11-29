@@ -5,8 +5,9 @@ import { launch, report } from "./helpers.mjs";
 import { signinSuite } from "./signin.mjs";
 import { studentSuite } from "./student.mjs";
 import { adminSuite } from "./admin.mjs";
+import { accessSuite } from "./access.mjs";
 
-const SUITES = { signin: signinSuite, student: studentSuite, admin: adminSuite };
+const SUITES = { signin: signinSuite, student: studentSuite, admin: adminSuite, access: accessSuite };
 const pick = process.argv.slice(2).filter((a) => a in SUITES);
 const browser = await launch();
 const all = [];

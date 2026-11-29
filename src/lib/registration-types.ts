@@ -64,6 +64,8 @@ export type RegistrationDraft = {
     course: string | null;
     year: number | null;
     apaarId: string | null;
+    aiuStudentId: string | null;
+    nsrsId: string | null;
     collegeOfficeEmail: string | null;
     prnLocked: boolean;
     universityLocked: boolean;

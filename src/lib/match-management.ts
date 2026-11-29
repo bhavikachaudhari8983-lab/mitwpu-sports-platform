@@ -1,6 +1,8 @@
 // Match management: venues & courts, scheduling with clash checks, postpone / cancel / reinstate, and match officials.
 import { prisma } from "./prisma";
 import { ApiError } from "./api";
+import { can } from "./permissions";
+import { notifyMatch } from "./notifications";
 import { audit, type Actor } from "./audit";
 import { formatIst } from "./tournaments";
 import type { StaffSession } from "./rbac";
@@ -75,6 +77,38 @@ function athletesOf(m: Pick<FullMatch, "homeTeam" | "awayTeam" | "homeStudent" |
 
 const label = (m: Pick<FullMatch, "event" | "roundLabel">) => `${m.event.sport.name} · ${m.event.name} (${m.roundLabel})`;
 
+// ---------- schedule history ----------
+type Snapshot = { scheduledAt: string | null; courtId: string | null; court: string | null; status: string; statusReason: string | null };
+function snapshot(m: { scheduledAt: Date | null; courtId: string | null; status: string; statusReason: string | null; court?: { name: string; venue: { name: string } } | null }): Snapshot {
+  return { scheduledAt: m.scheduledAt?.toISOString() ?? null, courtId: m.courtId, court: m.court ? `${m.court.venue.name} · ${m.court.name}` : null, status: m.status, statusReason: m.statusReason };
+}
+/** Teams/athletes affected by a change to this match (names only, for the notice and the record). */
+function affectedNames(m: { homeTeam?: { name: string } | null; awayTeam?: { name: string } | null; homeStudent?: { fullName: string | null } | null; awayStudent?: { fullName: string | null } | null }): string[] {
+  return [m.homeTeam?.name, m.awayTeam?.name, m.homeStudent?.fullName, m.awayStudent?.fullName].filter((x): x is string => !!x);
+}
+/** Preserves the old schedule: one ScheduleChange row per change, never edited. */
+async function recordScheduleChange(matchId: string, kind: string, before: Snapshot, after: Snapshot, reason: string | null, affected: string[], actor: Actor) {
+  // Tell every athlete in the match (in the portal, and by email when configured). A first-time schedule isn't a change.
+  if (kind !== "SCHEDULED") {
+    const when = after.scheduledAt ? formatIst(new Date(after.scheduledAt)) : "time to be announced";
+    const words: Record<string, string> = { RESCHEDULED: `has moved to ${when}${after.court ? ` at ${after.court}` : ""}`, COURT_CHANGED: `has moved to ${after.court ?? "another court"} (${when})`, POSTPONED: "has been postponed", CANCELLED: "has been cancelled", REINSTATED: `is back on the schedule: ${when}` };
+    const m = await prisma.match.findUnique({ where: { id: matchId }, select: { roundLabel: true, event: { select: { name: true, sport: { select: { name: true } } } } } });
+    if (m) await notifyMatch(matchId, "SCHEDULE_CHANGE", { title: `Schedule change: ${m.event.sport.name} · ${m.event.name}`, body: `Your match (${m.roundLabel}) ${words[kind] ?? "has changed"}.${before.scheduledAt && kind === "RESCHEDULED" ? ` It was ${formatIst(new Date(before.scheduledAt))}.` : ""}${reason ? ` Reason: ${reason}` : ""}`, link: "/status" });
+  }
+  await prisma.scheduleChange.create({
+    data: {
+      matchId, kind, before: JSON.stringify(before), after: JSON.stringify(after), reason, affected: JSON.stringify(affected),
+      actorId: actor.type === "SYSTEM" ? null : actor.id, actorName: actor.type === "SYSTEM" ? "System" : actor.name,
+    },
+  });
+}
+
+/** The schedule history of a match, newest first, with the old and new values parsed. */
+export async function scheduleHistory(matchId: string) {
+  const rows = await prisma.scheduleChange.findMany({ where: { matchId }, orderBy: { createdAt: "desc" } });
+  return rows.map((r) => ({ ...r, before: JSON.parse(r.before) as Snapshot, after: JSON.parse(r.after) as Snapshot, affected: r.affected ? (JSON.parse(r.affected) as string[]) : [] }));
+}
+
 /**
  * What would clash if this match were played from `start` for `minutes` on `courtId`:
  * the same court, any of the same athletes (also across events), or any of its officials, at an overlapping time.
@@ -120,7 +154,7 @@ async function refuseIfFinal(eventId: string) {
 }
 
 // ---------- scheduling ----------
-export type ScheduleInput = { scheduledAt: Date | null; courtId: string | null; durationMin: number | null; version?: string };
+export type ScheduleInput = { scheduledAt: Date | null; courtId: string | null; durationMin: number | null; version?: string; reason?: string | null };
 
 /** Sets a match's time, court and length. Refused (with the reasons) if anything would clash. Rescheduling a postponed match puts it back on the schedule. */
 export async function scheduleMatch(matchId: string, input: ScheduleInput, actor: Actor, ip: string | null) {
@@ -145,11 +179,18 @@ export async function scheduleMatch(matchId: string, input: ScheduleInput, actor
     }
   }
   const rescheduled = m.status === "POSTPONED" && !!input.scheduledAt;
-  await prisma.match.update({
+  const before = snapshot(m);
+  const updated = await prisma.match.update({
     where: { id: m.id },
     data: { scheduledAt: input.scheduledAt, courtId: input.courtId, durationMin: input.durationMin, ...(rescheduled ? { status: "SCHEDULED", statusReason: null } : {}) },
+    include: { court: { include: { venue: true } } },
   });
-  const court = input.courtId ? await prisma.court.findUnique({ where: { id: input.courtId }, include: { venue: true } }) : null;
+  const court = updated.court;
+  const after = snapshot(updated);
+  if (JSON.stringify(before) !== JSON.stringify(after)) {
+    const kind = rescheduled ? "RESCHEDULED" : !before.scheduledAt ? "SCHEDULED" : before.scheduledAt !== after.scheduledAt ? "RESCHEDULED" : "COURT_CHANGED";
+    await recordScheduleChange(m.id, kind, before, after, input.reason?.trim() || null, affectedNames(m), actor);
+  }
   await audit({
     actor, action: "COMPETITION_CHANGED", entityType: "Match", entityId: m.id,
     summary: `${label(m)} ${rescheduled ? "rescheduled" : "scheduled"}: ${input.scheduledAt ? formatIst(input.scheduledAt) : "no time"}${court ? ` · ${court.venue.name} · ${court.name}` : ""}`, ip,
@@ -161,7 +202,10 @@ export type StatusChange = "POSTPONED" | "CANCELLED" | "SCHEDULED";
 
 /** Postpone, cancel, or reinstate (back to scheduled) a match, with a reason that's shown publicly. */
 export async function setMatchStatus(matchId: string, to: StatusChange, reason: string, actor: Actor, ip: string | null) {
-  const m = await prisma.match.findUnique({ where: { id: matchId }, include: { event: { include: { sport: true } } } });
+  const m = await prisma.match.findUnique({
+    where: { id: matchId },
+    include: { event: { include: { sport: true } }, court: { include: { venue: true } }, homeTeam: { select: { name: true } }, awayTeam: { select: { name: true } }, homeStudent: { select: { fullName: true } }, awayStudent: { select: { fullName: true } } },
+  });
   if (!m) throw new ApiError(404, "Match not found");
   refuseIfLocked(m, "status");
   await refuseIfFinal(m.eventId);
@@ -173,7 +217,9 @@ export async function setMatchStatus(matchId: string, to: StatusChange, reason: 
     if (m.event.format === "KNOCKOUT" || m.nextMatchId) throw new ApiError(409, "A knockout match can't be cancelled, because someone must go through. Record a walkover instead.");
   }
   if (to === "SCHEDULED" && !["POSTPONED", "CANCELLED"].includes(m.status)) throw new ApiError(409, "Only postponed or cancelled matches can be reinstated.");
-  await prisma.match.update({ where: { id: m.id }, data: { status: to, statusReason: to === "SCHEDULED" ? null : r } });
+  const before = snapshot(m);
+  const updated = await prisma.match.update({ where: { id: m.id }, data: { status: to, statusReason: to === "SCHEDULED" ? null : r }, include: { court: { include: { venue: true } } } });
+  await recordScheduleChange(m.id, to === "SCHEDULED" ? "REINSTATED" : to, before, snapshot(updated), r || null, affectedNames(m), actor);
   const what = { POSTPONED: "postponed", CANCELLED: "cancelled", SCHEDULED: "reinstated" }[to];
   await audit({ actor, action: "COMPETITION_CHANGED", entityType: "Match", entityId: m.id, summary: `${m.event.sport.name} · ${m.event.name} (${m.roundLabel}) ${what}${r ? `: ${r}` : ""}`, ip });
 }
@@ -207,7 +253,6 @@ export async function setOfficial(matchId: string, duty: MatchDuty, staffId: str
 
 /** May this staff member enter the live score for this match? Admins: any match. Officials: only matches they're the scorer of. */
 export async function canScore(staff: Pick<StaffSession, "id" | "role">, matchId: string): Promise<boolean> {
-  if (staff.role === "ADMIN" || staff.role === "SUPER_ADMIN") return true;
-  if (staff.role !== "OFFICIAL") return false;
-  return !!(await prisma.matchOfficial.findFirst({ where: { matchId, staffId: staff.id, duty: "SCOREKEEPER" }, select: { id: true } }));
+  // Admins; officials assigned as scorer/referee; tournament referees/scorers (see permissions.ts).
+  return can(staff, "matches.score", { matchId });
 }

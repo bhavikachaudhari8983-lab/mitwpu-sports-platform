@@ -72,7 +72,7 @@ export async function renderIdCardPdf(card: IdCardData): Promise<Uint8Array> {
     page.drawImage(logo, { x: 10, y: H - 20 - lh / 2, width: lw, height: lh });
   }
   page.drawRectangle({ x: 50, y: H - 33, width: 0.6, height: 26, color: rgb(0.75, 0.82, 0.92) });
-  page.drawText("Department of Sports", { x: 57, y: H - 18, size: 10, font: lato.black, color: rgb(1, 1, 1) });
+  page.drawText("Sports & Gymkhana", { x: 57, y: H - 18, size: 10, font: lato.black, color: rgb(1, 1, 1) });
   page.drawText(`SPORTS ID · ${card.meetName}`.slice(0, 52), { x: 57, y: H - 31, size: 7, font, color: rgb(0.83, 0.88, 0.95) });
 
   // Photo

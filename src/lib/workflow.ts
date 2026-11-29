@@ -8,6 +8,8 @@ import type { Status } from "./constants";
 import { getAgeCategory } from "./registration";
 import { eventIneligibility } from "./eligibility";
 import { messages, notifyStudent } from "./notifications";
+import { approveEntriesAfterVerification } from "./entries";
+import { verificationBlocker } from "./verification-checklist";
 
 async function load(id: string) {
   const s = await prisma.student.findUnique({ where: { id }, include: { college: true, measurements: { take: 1 } } });
@@ -34,6 +36,8 @@ export function verificationBlockers(s: Awaited<ReturnType<typeof load>>): strin
 export async function markVerified(id: string, actor: Actor & { type: "STAFF" }, ip: string | null) {
   const s = await load(id);
   const blockers = verificationBlockers(s);
+  const checklist = await verificationBlocker(id);
+  if (checklist) blockers.push(checklist);
   if (blockers.length) throw new ApiError(409, `Cannot verify yet: ${blockers.join("; ")}.`);
   await setStatus(id, s.status, "VERIFIED", actor, null, { verifiedAt: new Date(), verifiedById: actor.id }, ip);
 }
@@ -45,6 +49,7 @@ export async function approve(id: string, actor: Actor & { type: "STAFF" }, ip: 
   const sportsId = s.sportsId ?? (await uniqueSportsId());
   await setStatus(id, s.status, "APPROVED", actor, null, { approvedAt: new Date(), approvedById: actor.id, sportsId }, ip);
   await audit({ actor, action: "QR_ISSUED", studentId: id, summary: `QR Sports ID ${sportsId} issued`, ip });
+  await approveEntriesAfterVerification(id, actor);
   await notifyStudent(id, "REGISTRATION_APPROVED", messages.approved(sportsId));
   return sportsId;
 }

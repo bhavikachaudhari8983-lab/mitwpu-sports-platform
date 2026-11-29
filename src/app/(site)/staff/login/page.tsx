@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { redirect } from "next/navigation";
 import { ShieldCheck } from "lucide-react";
 import { Card, CardBody } from "@/components/ui/card";
@@ -31,7 +32,8 @@ export default async function StaffLoginPage({ searchParams }: { searchParams: P
           <StaffLoginForm callbackUrl={callbackUrl} demo={isDemoMode()} initialError={error ? "Sign-in failed. Please try again." : undefined} />
         </CardBody>
       </Card>
-      <p className="mt-4 text-center text-small text-muted">Accounts are created by the sports office admin. Too many failed attempts locks sign-in for 15 minutes.</p>
+      <p className="mt-4 text-center text-small"><Link href="/staff/forgot" className="underline underline-offset-4">Forgot your password?</Link></p>
+      <p className="mt-2 text-center text-small text-muted">Accounts are created by the sports office. Five wrong passwords in a row lock sign-in for 15 minutes.</p>
     </div>
   );
 }

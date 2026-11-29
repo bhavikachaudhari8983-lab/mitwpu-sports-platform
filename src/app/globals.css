@@ -2,7 +2,7 @@
 
 @custom-variant dark (&:where(.dark, .dark *));
 
-/* MIT-WPU Department of Sports. Palette: MIT-WPU Brand Book 2026, primary palette 1 (never mixed with palette 2's
+/* MIT-WPU Sports & Gymkhana. Palette: MIT-WPU Brand Book 2026, primary palette 1 (never mixed with palette 2's
    Deep Red): Navy Blue #11468F · Orange #FFA500 · Peach #FFE5B4, plus cool neutrals and status colours.
    "Match-day clarity" (docs/DESIGN-DIRECTION.md): white for reading and forms, navy "stage" for anything live or
    competitive, orange for what's happening now. */
@@ -70,7 +70,7 @@
   --primary-fg: #0b1626;
   --tint: rgb(255 165 0 / 0.16);
   --tint-fg: #ffc861;
-  --hero-bg: #141a24;
+  --hero-bg: #0a1f40;
   --hero-fg: #f1f5f9;
   --hero-muted: #cbd5e1;
   --accent: #ffa500;
@@ -78,20 +78,21 @@
   --accent-fg: #0b2a57;
   --secondary: #7cc47f;
   --secondary-fg: #111214;
-  --stage: #0c2f61;
-  --stage-2: #0a2550;
+  --stage: #11468f;
+  --stage-2: #0c3570;
   --stage-fg: #ffffff;
   --stage-muted: #c9d7ee;
   --volt: #ffa500;
   --volt-fg: #0b2a57;
 
-  --bg: #0f1420;
-  --surface: #161d2b;
-  --surface-2: #1f2838;
-  --border: #2a3446;
-  --border-strong: #3c4860;
+  /* Navy-tinted night palette so dark mode reads as MIT-WPU navy, not grey */
+  --bg: #071730;
+  --surface: #0c2246;
+  --surface-2: #133058;
+  --border: #1e3d6b;
+  --border-strong: #2d5288;
   --fg: #e2e8f0;
-  --muted: #a3adbf;
+  --muted: #a9bad4;
   --ring: #ffc861;
 
   --success-fg: #86efac;
@@ -104,10 +105,10 @@
   --info-fg: #a9c5f0;
   --info-bg: rgb(17 70 143 / 0.35);
   --neutral-fg: #cbd5e1;
-  --neutral-bg: #2a3446;
+  --neutral-bg: #1e3d6b;
 
   --chart-1: #ffa500;
-  --chart-track: #2a3446;
+  --chart-track: #1e3d6b;
   --shadow-card: 0 1px 2px rgb(0 0 0 / 0.4);
   color-scheme: dark;
 }

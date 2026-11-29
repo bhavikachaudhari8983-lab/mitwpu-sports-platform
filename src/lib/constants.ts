@@ -1,9 +1,9 @@
 // Shared enumerations. Stored as strings in the DB so the schema stays portable (SQLite ⇄ PostgreSQL).
 
-/** The platform belongs to the MIT-WPU Department of Sports (Sports Sphere is only a student club). */
-export const APP_NAME = "MIT-WPU Department of Sports";
+/** The platform belongs to MIT-WPU Sports & Gymkhana (Sports Sphere is only a student club). */
+export const APP_NAME = "MIT-WPU Sports & Gymkhana";
 export const UNIVERSITY_SHORT = "MIT-WPU";
-export const DEPARTMENT_NAME = "Department of Sports";
+export const DEPARTMENT_NAME = "Sports & Gymkhana";
 /** Prefix printed on Sports IDs, e.g. WPU-26-4F7K2Q */
 export const ID_PREFIX = "WPU";
 /** The university hosting the games. Stored on MIT-WPU students' records; NEXT_PUBLIC_UNIVERSITY_NAME overrides it. */
@@ -33,9 +33,10 @@ export const STUDENT_TYPE_LABEL: Record<StudentType, string> = {
   INTERNATIONAL: "International / OCI / NRI",
 };
 
-export const ROLES = ["STUDENT", "OFFICIAL", "ADMIN", "SUPER_ADMIN", "MEDICAL", "COACH"] as const;
+export const ROLES = ["STUDENT", "OFFICIAL", "ADMIN", "SUPER_ADMIN", "MEDICAL", "COACH", "TEAM_MANAGER"] as const;
 export type Role = (typeof ROLES)[number];
-export const STAFF_ROLES = ["OFFICIAL", "ADMIN", "SUPER_ADMIN", "MEDICAL", "COACH"] as const;
+/** TEAM_MANAGER: a visiting (or our own) institution's manager who registers and manages only their own squads. */
+export const STAFF_ROLES = ["OFFICIAL", "ADMIN", "SUPER_ADMIN", "MEDICAL", "COACH", "TEAM_MANAGER"] as const;
 export type StaffRole = (typeof STAFF_ROLES)[number];
 
 /**
@@ -56,6 +57,7 @@ export const ROLE_LABEL: Record<Role, string> = {
   SUPER_ADMIN: "Super admin",
   MEDICAL: "Medical",
   COACH: "Coach",
+  TEAM_MANAGER: "Team manager",
 };
 
 export const DOC_TYPES = [
@@ -72,6 +74,7 @@ export const DOC_TYPES = [
   "GUARDIAN_CONSENT",
   "ACHIEVEMENT",
   "ID_PROOF",
+  "AIU_CARD",
 ] as const;
 export type DocType = (typeof DOC_TYPES)[number];
 
@@ -89,6 +92,7 @@ export const DOC_LABEL: Record<DocType, string> = {
   GUARDIAN_CONSENT: "Parent/guardian consent",
   ACHIEVEMENT: "Achievement certificate",
   ID_PROOF: "Government photo ID",
+  AIU_CARD: "AIU Sports ID card / Student Certificate",
 };
 
 /** Documents a student may upload themselves (others come from verified sources). */
@@ -104,6 +108,7 @@ export const STUDENT_UPLOADABLE: readonly DocType[] = [
   "GUARDIAN_CONSENT",
   "ACHIEVEMENT",
   "ID_PROOF",
+  "AIU_CARD",
 ];
 
 /** Which staff roles may view which document types. Students may always view their own. */
@@ -113,6 +118,7 @@ export const DOC_ACCESS: Record<DocType, readonly StaffRole[]> = {
   REFERENCE_PHOTO: ["ADMIN", "OFFICIAL"],
   CLASS10: ["ADMIN", "OFFICIAL"],
   COLLEGE_ID: ["ADMIN", "OFFICIAL"],
+  AIU_CARD: ["ADMIN", "OFFICIAL"],
   BONAFIDE: ["ADMIN", "OFFICIAL"],
   PASSPORT: ["ADMIN", "OFFICIAL"],
   VISA: ["ADMIN", "OFFICIAL"],
@@ -229,6 +235,17 @@ export const AUDIT_ACTIONS = [
   "DELETION_DECLINED",
   "DATA_EXPORTED",
   "RETENTION_PURGE",
+  // Part 1: accounts, roles and access
+  "ACCOUNT_INVITED",
+  "ACCOUNT_STATUS_CHANGED",
+  "ACCOUNT_ROLE_CHANGED",
+  "ROLE_ASSIGNED",
+  "ROLE_REVOKED",
+  "PASSWORD_RESET_REQUESTED",
+  "PASSWORD_CHANGED",
+  "SESSIONS_REVOKED",
+  "LOGIN_LOCKED",
+  "ACCESS_DENIED",
 ] as const;
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 
@@ -256,20 +273,28 @@ export function isStaffRole(v: string): v is StaffRole {
   return (STAFF_ROLES as readonly string[]).includes(v);
 }
 
-export const FORMATS = ["LEAGUE", "KNOCKOUT", "RACE"] as const;
+export const FORMATS = ["LEAGUE", "KNOCKOUT", "GROUPS_KNOCKOUT", "DOUBLE_ELIMINATION", "SWISS", "RACE"] as const;
 export type Format = (typeof FORMATS)[number];
 export const FORMAT_LABEL: Record<Format, string> = {
   LEAGUE: "League (everyone plays everyone)",
-  KNOCKOUT: "Knockout (bracket)",
+  KNOCKOUT: "Knockout (single elimination)",
+  GROUPS_KNOCKOUT: "Groups, then knockout",
+  DOUBLE_ELIMINATION: "Double elimination (4/8/16/32 entrants)",
+  SWISS: "Swiss (paired by results each round)",
   RACE: "Ranked results (times, distances, scores)",
 };
 
 export const MATCH_STATUSES = ["SCHEDULED", "LIVE", "COMPLETED", "WALKOVER"] as const;
 export type MatchStatus = (typeof MATCH_STATUSES)[number];
 
-export const CERT_KINDS = ["PARTICIPATION", "GOLD", "SILVER", "BRONZE"] as const;
+export const CERT_KINDS = ["PARTICIPATION", "GOLD", "SILVER", "BRONZE", "AWARD", "OFFICIAL", "REFEREE", "VOLUNTEER", "ORGANISER"] as const;
 export type CertKind = (typeof CERT_KINDS)[number];
-export const CERT_LABEL: Record<CertKind, string> = { PARTICIPATION: "Certificate of Participation", GOLD: "Gold Medal", SILVER: "Silver Medal", BRONZE: "Bronze Medal" };
+export const CERT_LABEL: Record<CertKind, string> = {
+  PARTICIPATION: "Certificate of Participation", GOLD: "Gold Medal", SILVER: "Silver Medal", BRONZE: "Bronze Medal",
+  AWARD: "Certificate of Award", OFFICIAL: "Certificate of Appreciation", REFEREE: "Certificate of Appreciation", VOLUNTEER: "Certificate of Appreciation", ORGANISER: "Certificate of Appreciation",
+};
+/** Certificates for people who aren't competing athletes. */
+export const STAFF_CERT_KINDS = ["OFFICIAL", "REFEREE", "VOLUNTEER", "ORGANISER"] as const;
 export const MEDAL_FOR_POSITION: Record<number, CertKind> = { 1: "GOLD", 2: "SILVER", 3: "BRONZE" };
 
 export const AUDIENCES = ["EVERYONE", "ATHLETES", "EVENT", "CAPTAINS", "OFFICIALS", "COACHES", "MEDICAL"] as const;

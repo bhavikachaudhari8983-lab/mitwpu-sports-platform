@@ -20,6 +20,8 @@ export function AcademicStep() {
     course: a.course ?? "",
     year: a.year ? String(a.year) : "",
     apaarId: a.apaarId ?? "",
+    aiuStudentId: a.aiuStudentId ?? "",
+    nsrsId: a.nsrsId ?? "",
     collegeOfficeEmail: a.collegeOfficeEmail ?? "",
   });
   const [docErrors, setDocErrors] = useState<Record<string, string>>({});
@@ -33,7 +35,7 @@ export function AcademicStep() {
     }
     setDocErrors(docs);
     // Empty optional fields are sent as undefined so they don't fail format checks.
-    const fieldsOk = validate(academicSchema, extra, { ...values, apaarId: values.apaarId || undefined, collegeOfficeEmail: values.collegeOfficeEmail || undefined });
+    const fieldsOk = validate(academicSchema, extra,{ ...values, apaarId: values.apaarId || undefined, aiuStudentId: values.aiuStudentId || undefined, nsrsId: values.nsrsId || undefined, collegeOfficeEmail: values.collegeOfficeEmail || undefined });
     return fieldsOk && Object.keys(docs).length === 0;
   });
 
@@ -82,6 +84,12 @@ export function AcademicStep() {
           <Field id="apaarId" label="APAAR / ABC ID" error={errorFor("apaarId")} hint="Optional · 12 digits">
             <Input {...fieldA11y("apaarId", errorFor("apaarId"), true)} inputMode="numeric" value={values.apaarId} onChange={(e) => set("apaarId", e.target.value.replace(/[^\d ]/g, "").slice(0, 14))} className="font-mono" />
           </Field>
+          <Field id="aiuStudentId" label="AIU Student ID" error={errorFor("aiuStudentId")} hint="Needed for AIU inter-university tournaments. Get it at sports.aiu.ac.in after creating your AIU profile.">
+            <Input {...fieldA11y("aiuStudentId", errorFor("aiuStudentId"), true)} value={values.aiuStudentId} onChange={(e) => set("aiuStudentId", e.target.value.slice(0, 30))} className="font-mono" />
+          </Field>
+          <Field id="nsrsId" label="NSRS ID" error={errorFor("nsrsId")} hint="Optional · National Sports Repository System ID">
+            <Input {...fieldA11y("nsrsId", errorFor("nsrsId"), true)} value={values.nsrsId} onChange={(e) => set("nsrsId", e.target.value.slice(0, 30))} className="font-mono" />
+          </Field>
           {isOutside && (
             <Field id="collegeOfficeEmail" label="College sports / admin office email" error={errorFor("collegeOfficeEmail")} hint="We contact this office to confirm you are enrolled." required>
               <Input {...fieldA11y("collegeOfficeEmail", errorFor("collegeOfficeEmail"), true)} type="email" inputMode="email" value={values.collegeOfficeEmail} onChange={(e) => set("collegeOfficeEmail", e.target.value)} />
@@ -100,6 +108,13 @@ export function AcademicStep() {
           <DocumentUpload type="BONAFIDE" label="Bonafide letter" description="Signed by your principal / registrar, issued this academic year" required docs={draft.documents} onChange={(docs) => setDraft({ ...draft, documents: docs })} error={docErrors.BONAFIDE} />
         </section>
       )}
+      <section className="space-y-3" aria-labelledby="aiu-docs">
+        <h2 id="aiu-docs" className="text-xl">
+          AIU card
+        </h2>
+        <p className="text-muted">Only for AIU inter-university tournaments: upload the AIU Sports ID card or Student Certificate you downloaded from sports.aiu.ac.in. The sports office checks it against your university&apos;s eligibility list.</p>
+        <DocumentUpload type="AIU_CARD" label="AIU Sports ID card / Student Certificate" docs={draft.documents} onChange={(docs) => setDraft({ ...draft, documents: docs })} />
+      </section>
     </div>
   );
 }

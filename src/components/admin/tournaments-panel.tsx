@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { CalendarRange, Pencil, Plus, Trash2 } from "lucide-react";
+import { CalendarRange, History, Pencil, Plus, Trash2 } from "lucide-react";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { StatusPill } from "@/components/ui/status-pill";
 import { Button } from "@/components/ui/button";
@@ -10,6 +10,7 @@ import { Field, Input, Select, fieldA11y } from "@/components/ui/field";
 import { ConfirmDialog } from "@/components/ui/dialog";
 import { useToast } from "@/components/ui/toast";
 import { api } from "@/lib/client-api";
+import { TournamentSettings, type Assignment, type StaffOption, type TournamentConfigRow } from "@/components/admin/tournament-settings";
 
 export type TournamentRow = {
   id: string;
@@ -19,7 +20,19 @@ export type TournamentRow = {
   endDate: string | null;
   opensAt: string; // "YYYY-MM-DDTHH:mm" Indian time, or ""
   closesAt: string;
-  status: "DRAFT" | "ACTIVE" | "ARCHIVED";
+  /** Lifecycle stage (see src/lib/tournament-lifecycle.ts) and its label. */
+  stage: string;
+  stageLabel: string;
+  resumeLabel: string | null;
+  scope: "INTERNAL" | "INTER_UNIVERSITY" | "AIU";
+  hostInstitution: string | null;
+  /** Normal moves from this stage; needsReason moves ask for one. */
+  moves: Array<{ to: string; kind: string; needsReason: boolean; label: string }>;
+  /** Admin-only moves (skip ahead, go further back): always need a reason, recorded as such. */
+  adminMoves: Array<{ to: string; label: string }>;
+  history: Array<{ id: string; at: string; from: string; to: string; by: string; reason: string | null; skipped: boolean }>;
+  config: TournamentConfigRow;
+  assignments: Assignment[];
   events: number;
   entries: number;
   /** Plain-words registration state, computed on the server, e.g. "Registration open until 15 Aug 2027, 11:59 pm". */
@@ -40,7 +53,8 @@ type Form = {
   endDate: string;
   registrationOpensAt: string;
   registrationClosesAt: string;
-  status: TournamentRow["status"];
+  scope: TournamentRow["scope"];
+  hostInstitution: string;
 };
 const empty = (): Form => {
   const y = new Date().getFullYear();
@@ -51,7 +65,8 @@ const empty = (): Form => {
     endDate: "",
     registrationOpensAt: "",
     registrationClosesAt: "",
-    status: "DRAFT",
+    scope: "INTERNAL",
+    hostInstitution: "",
   };
 };
 
@@ -135,21 +150,35 @@ function TournamentForm({
         />
       </Field>
       <Field
-        id="t-status"
-        label="Status"
-        error={errors.status}
-        hint="Students can register only while Active and inside the window below."
+        id="t-scope"
+        label="Who can enter"
+        error={errors.scope}
+        hint="Other universities' students can join Open and AIU tournaments."
         required
       >
         <Select
-          {...fieldA11y("t-status", errors.status, true)}
-          value={f.status}
-          onChange={set("status")}
+          {...fieldA11y("t-scope", errors.scope, true)}
+          value={f.scope}
+          onChange={set("scope")}
         >
-          <option value="DRAFT">Being set up (registration closed)</option>
-          <option value="ACTIVE">Active</option>
-          <option value="ARCHIVED">Archived (finished, kept as history)</option>
+          <option value="INTERNAL">Our university only</option>
+          <option value="INTER_UNIVERSITY">Open to other universities</option>
+          <option value="AIU">AIU inter-university (AIU Student ID required)</option>
         </Select>
+      </Field>
+      <Field
+        id="t-host"
+        label="Host institution"
+        error={errors.hostInstitution}
+        hint="Leave empty when MIT-WPU hosts. Fill in for tournaments run with or for another university."
+        className="sm:col-span-2"
+      >
+        <Input
+          {...fieldA11y("t-host", errors.hostInstitution, true)}
+          value={f.hostInstitution}
+          onChange={set("hostInstitution")}
+          placeholder="MIT World Peace University"
+        />
       </Field>
       <Field id="t-start" label="First day" error={errors.startDate}>
         <Input
@@ -171,7 +200,7 @@ function TournamentForm({
         id="t-opens"
         label="Registration opens (Indian time)"
         error={errors.registrationOpensAt}
-        hint="Leave empty to open as soon as the tournament is Active."
+        hint="Leave empty to open as soon as the tournament reaches Registration open."
       >
         <Input
           {...fieldA11y("t-opens", errors.registrationOpensAt, true)}
@@ -207,12 +236,93 @@ function TournamentForm({
   );
 }
 
+/** Lifecycle controls: the next stage as one button, other changes (suspend, postpone, cancel, go back, skip) with a
+ * reason, and the permanent history. The server re-checks every rule; this only offers what is allowed. */
+function StageControls({
+  t,
+  run,
+  busy,
+}: {
+  t: TournamentRow;
+  run: (body: Record<string, unknown>, success: string, key: string) => Promise<{ ok: boolean; fieldErrors: Record<string, string> }>;
+  busy: string | null;
+}) {
+  const next = t.moves.find((m) => m.kind === "NEXT" || m.kind === "RESUME");
+  const others = [...t.moves.filter((m) => m !== next).map((m) => ({ to: m.to, label: m.label, needsReason: m.needsReason })), ...t.adminMoves.map((m) => ({ to: m.to, label: `${m.label} (admin)`, needsReason: true }))];
+  const [target, setTarget] = useState("");
+  const [reason, setReason] = useState("");
+  const [showHistory, setShowHistory] = useState(false);
+  const chosen = others.find((o) => o.to === target);
+  const key = `mv-${t.id}`;
+  return (
+    <div className="mt-3 space-y-3 rounded-lg border border-border bg-surface-2 p-3">
+      <div className="flex flex-wrap items-center gap-2">
+        {next && (
+          <Button size="sm" loading={busy === key} onClick={() => void run({ op: "move", id: t.id, to: next.to, expectedFrom: t.stage }, `Moved to ${next.label}`, key)}>
+            {next.kind === "RESUME" ? "Resume" : "Next"}: {next.label}
+          </Button>
+        )}
+        {others.length > 0 && (
+          <Select aria-label={`Other change for ${t.name}`} value={target} onChange={(e) => setTarget(e.target.value)} className="w-auto">
+            <option value="">Other change…</option>
+            {others.map((o) => (
+              <option key={o.to} value={o.to}>{o.label}</option>
+            ))}
+          </Select>
+        )}
+        <Button size="sm" variant="ghost" icon={<History className="size-4" aria-hidden />} onClick={() => setShowHistory((v) => !v)}>
+          History ({t.history.length})
+        </Button>
+      </div>
+      {chosen && (
+        <div className="flex flex-wrap items-end gap-2">
+          <div className="min-w-60 flex-1">
+            <Input aria-label="Reason for this change" value={reason} onChange={(e) => setReason(e.target.value)} placeholder={chosen.needsReason ? "Reason (required, kept in the history)" : "Reason (optional)"} />
+          </div>
+          <Button
+            size="sm"
+            variant="outline"
+            loading={busy === key}
+            onClick={async () => {
+              const r = await run({ op: "move", id: t.id, to: chosen.to, reason, expectedFrom: t.stage }, `Moved to ${chosen.label.replace(" (admin)", "")}`, key);
+              if (r.ok) {
+                setTarget("");
+                setReason("");
+              }
+            }}
+          >
+            Confirm change
+          </Button>
+        </div>
+      )}
+      {showHistory && (
+        <ol className="space-y-1 text-small">
+          {t.history.length === 0 && <li className="text-muted">No changes recorded yet.</li>}
+          {t.history.map((h) => (
+            <li key={h.id}>
+              <span className="text-muted">{h.at}</span> · {h.from === "NONE" ? "Created" : `${h.from} → ${h.to}`}
+              {h.skipped ? " (stages skipped)" : ""} · {h.by}
+              {h.reason ? <span className="text-muted"> — {h.reason}</span> : null}
+            </li>
+          ))}
+        </ol>
+      )}
+    </div>
+  );
+}
+
 export function TournamentsPanel({
   tournaments,
   events,
+  staff,
+  courts,
+  roles,
 }: {
   tournaments: TournamentRow[];
   events: EventRow[];
+  staff: StaffOption[];
+  courts: Array<{ id: string; label: string }>;
+  roles: Array<{ value: string; label: string }>;
 }) {
   const { run, busy } = useOp();
   const [adding, setAdding] = useState(tournaments.length === 0);
@@ -275,7 +385,8 @@ export function TournamentsPanel({
                       endDate: t.endDate ?? "",
                       registrationOpensAt: t.opensAt,
                       registrationClosesAt: t.closesAt,
-                      status: t.status,
+                      scope: t.scope,
+                      hostInstitution: t.hostInstitution ?? "",
                     }}
                     submitLabel="Save changes"
                     busy={busy === `upd-${t.id}`}
@@ -298,8 +409,10 @@ export function TournamentsPanel({
                     />
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-2">
-                        <p className="text-lg font-semibold">{t.name}</p>
-                        {t.status !== "ACTIVE" && <StatusPill status={t.status} />}
+                        <a href={`/admin/tournaments/${t.id}`} className="text-lg font-semibold underline-offset-4 hover:underline">{t.name}</a>
+                        <span className="rounded-full bg-primary px-2.5 py-0.5 text-small font-semibold text-primary-fg">
+                          {t.stageLabel}
+                        </span>
                         <StatusPill status={t.registrationOpen ? "REG_OPEN" : "REG_CLOSED"} />
                         <span className="text-small text-muted">
                           Season {t.season}
@@ -317,6 +430,13 @@ export function TournamentsPanel({
                       >
                         {t.registrationNote}
                       </p>
+                      <p className="text-small text-muted">
+                        {t.scope === "INTERNAL" ? "Our university only" : t.scope === "AIU" ? "AIU inter-university" : "Open to other universities"}
+                        {t.hostInstitution ? ` · Hosted by ${t.hostInstitution}` : ""}
+                        {t.resumeLabel ? ` · Resumes at: ${t.resumeLabel}` : ""}
+                      </p>
+                      <StageControls t={t} run={run} busy={busy} />
+                      <TournamentSettings id={t.id} config={t.config} staff={staff} assignments={t.assignments} courts={courts} roles={roles} />
                     </div>
                     <div className="flex gap-2">
                       <Button
@@ -327,7 +447,7 @@ export function TournamentsPanel({
                       >
                         Edit
                       </Button>
-                      {t.events === 0 && (
+                      {t.events === 0 && t.stage === "DRAFT" && (
                         <Button
                           variant="ghost"
                           size="sm"
@@ -420,4 +540,10 @@ export function TournamentsPanel({
       />
     </div>
   );
+}
+
+/** Stage controls on their own (tournament dashboard), for organisers who can't open the admin list. */
+export function StandaloneStageControls({ t }: { t: Pick<TournamentRow, "id" | "name" | "stage" | "moves" | "adminMoves" | "history"> }) {
+  const { run, busy } = useOp();
+  return <StageControls t={t as TournamentRow} run={run} busy={busy} />;
 }

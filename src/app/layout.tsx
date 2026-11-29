@@ -13,7 +13,7 @@ const jetbrains = JetBrains_Mono({ subsets: ["latin"], weight: ["400", "600"], v
 
 export const metadata: Metadata = {
   title: { default: APP_NAME, template: `%s · ${APP_NAME}` },
-  description: "MIT-WPU Department of Sports: register for sports, get verified, and follow every match and result.",
+  description: "MIT-WPU Sports & Gymkhana: register for sports, get verified, and follow every match and result.",
 };
 
 export const viewport: Viewport = {

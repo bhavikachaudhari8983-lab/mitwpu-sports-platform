@@ -101,6 +101,7 @@ export type SyncResult = {
  * Only the match's primary scoring device may add events; the first device to score becomes primary.
  */
 export async function syncScoreEvents(matchId: string, deviceId: string, events: IncomingEvent[], actor: Actor & { type: "STAFF" }): Promise<SyncResult> {
+  await (await import("./tournament-workflows")).assertMatchOperable(matchId); // paused / postponed / closed tournaments
   if (!/^[A-Za-z0-9_-]{8,64}$/.test(deviceId)) throw new ApiError(400, "Invalid device id");
   let m = await loadMatch(matchId);
   assertScorable(m);
@@ -180,6 +181,7 @@ export async function setPrimaryDevice(matchId: string, deviceId: string | null,
 
 /** The scorer submits the finished match. It becomes PENDING_CONFIRMATION; nothing advances until a referee confirms. */
 export async function submitResult(matchId: string, notes: string | null, actor: Actor & { type: "STAFF" }, ip: string | null) {
+  await (await import("./tournament-workflows")).assertMatchOperable(matchId); // paused / postponed / closed tournaments
   const { match: m, state } = await stateOf(matchId);
   if (m.status === "COMPLETED" || m.status === "WALKOVER") throw new ApiError(409, "This match has already been submitted.");
   assertScorable(m);
@@ -194,6 +196,7 @@ export async function submitResult(matchId: string, notes: string | null, actor:
 
 /** A referee (or organiser) confirms. Winners then advance and standings count the match. */
 export async function confirmResult(matchId: string, actor: Actor & { type: "STAFF" }, ip: string | null) {
+  await (await import("./tournament-workflows")).assertMatchOperable(matchId); // paused / postponed / closed tournaments
   const m = await loadMatch(matchId);
   if (!["PENDING_CONFIRMATION", "UNDER_REVIEW", "CORRECTED"].includes(m.resultStatus)) throw new ApiError(409, "There is no submitted result to confirm.");
   const open = await prisma.dispute.count({ where: { matchId, status: "OPEN" } });

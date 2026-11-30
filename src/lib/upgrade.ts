@@ -34,6 +34,7 @@ export async function upgradeToTms(log: (s: string) => void = () => {}) {
   const live = await prisma.match.updateMany({ where: { status: "LIVE", resultStatus: "NONE" }, data: { resultStatus: "LIVE" } });
   log(`${confirmed.count} past result(s) marked confirmed, ${live.count} live match(es) marked live`);
   await upgradeAccessControl(log);
+  await upgradeLifecycle(log);
   // Part 2: collect institution names typed in older records into the review list (links nothing by itself).
   const { scanLegacyNames } = await import("./institution-mapping");
   const scan = await scanLegacyNames({ type: "SYSTEM" });
@@ -67,4 +68,37 @@ export async function upgradeAccessControl(log: (s: string) => void = () => {}) 
     copied++;
   }
   log(`${copied} tournament staff role(s) copied to role assignments (${old.length - copied} already copied)`);
+}
+
+/**
+ * Tournament lifecycle (Part 3). Additive and safe to re-run: gives every tournament a unique code, records the sports
+ * its events already use, and lists venues already used by its fixtures (not as the main venue: nobody chose one).
+ * Existing statuses, dates and visibility (public, as before) are left as they are.
+ */
+export async function upgradeLifecycle(log: (s: string) => void = () => {}) {
+  const { suggestCode } = await import("./tournament-workflows");
+  let codes = 0, sports = 0, venues = 0;
+  for (const t of await prisma.tournament.findMany({ where: { code: null } })) {
+    const base = suggestCode(t.name, t.season);
+    let code = base;
+    for (let i = 2; await prisma.tournament.findUnique({ where: { code } }); i++) code = `${base}-${i}`;
+    await prisma.tournament.update({ where: { id: t.id }, data: { code } });
+    codes++;
+  }
+  const evs = await prisma.event.findMany({ where: { tournamentId: { not: null } }, select: { tournamentId: true, sportId: true } });
+  for (const key of new Set(evs.map((e) => `${e.tournamentId}|${e.sportId}`))) {
+    const [tournamentId, sportId] = key.split("|");
+    if (await prisma.tournamentSport.findUnique({ where: { tournamentId_sportId: { tournamentId, sportId } } })) continue;
+    await prisma.tournamentSport.create({ data: { tournamentId, sportId } });
+    sports++;
+  }
+  const used = await prisma.match.findMany({ where: { courtId: { not: null }, event: { tournamentId: { not: null } } }, select: { event: { select: { tournamentId: true } }, court: { select: { venueId: true } } }, distinct: ["courtId"] });
+  for (const u of used) {
+    if (!u.court || !u.event.tournamentId) continue;
+    const exists = await prisma.tournamentVenue.findUnique({ where: { tournamentId_venueId: { tournamentId: u.event.tournamentId, venueId: u.court.venueId } } });
+    if (exists) continue;
+    await prisma.tournamentVenue.create({ data: { tournamentId: u.event.tournamentId, venueId: u.court.venueId, isPrimary: false, details: "Found in the existing fixtures" } });
+    venues++;
+  }
+  log(`Tournament lifecycle: ${codes} code(s) assigned, ${sports} sport link(s) and ${venues} venue link(s) recorded from existing events and fixtures`);
 }

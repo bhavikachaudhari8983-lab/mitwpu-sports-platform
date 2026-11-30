@@ -42,7 +42,8 @@ test("finished tournaments can't be cancelled or suspended; drafts can't be susp
 });
 
 test("a cancelled tournament can only be restored by an admin to the stage it left", () => {
-  assert.equal(checkTransition("CANCELLED", "ARCHIVED", "REGISTRATION_OPEN").ok, false);
+  assert.equal(checkTransition("CANCELLED", "PUBLISHED", "REGISTRATION_OPEN").ok, false);
+  assert.ok((checkTransition("CANCELLED", "ARCHIVED", "REGISTRATION_OPEN") as { kind?: string }).kind === "ARCHIVE", "cancelled tournaments can be archived (Part 3)");
   const un = checkTransition("CANCELLED", "REGISTRATION_OPEN", "REGISTRATION_OPEN");
   assert.ok(un.ok && un.adminOnly && un.needsReason);
 });
@@ -62,18 +63,22 @@ test("legacy statuses map onto the lifecycle; registration opens only at REGISTR
 test("available moves for a non-admin exclude skips and deep rollbacks", () => {
   const moves = availableMoves("REGISTRATION_OPEN", null, false).map((m) => m.to);
   assert.ok(moves.includes("REGISTRATION_CLOSED"));
-  assert.ok(moves.includes("SUSPENDED") && moves.includes("CANCELLED"));
+  assert.ok(moves.includes("POSTPONED") && moves.includes("CANCELLED"));
+  assert.ok(!moves.includes("SUSPENDED"), "pausing is only for tournaments in progress (Part 3)");
   assert.ok(!moves.includes("FIXTURES_GENERATED"));
 });
 
 // ---------- against the database ----------
 test("transitions are enforced and recorded permanently in the database", async () => {
-  const t = await prisma.tournament.create({ data: { name: `Lifecycle test ${Date.now()}`, slug: `lifecycle-test-${Date.now()}`, season: "2026-27", status: "DRAFT" } });
+  const t = await prisma.tournament.create({ data: { name: `Lifecycle test ${Date.now()}`, slug: `lifecycle-test-${Date.now()}`, season: "2026-27", status: "DRAFT", category: "CUP", registrationOpensAt: new Date(Date.now() - 86_400_000), registrationClosesAt: new Date(Date.now() + 5 * 86_400_000) } });
   const sport = await prisma.sport.create({ data: { name: `Lifecycle sport ${Date.now()}`, slug: `lifecycle-sport-${Date.now()}` } });
+  const offUser = await prisma.staffUser.create({ data: { email: `lc-official-${Date.now()}@t.example`, name: "Test Official", role: "OFFICIAL", passwordHash: "x" } });
+  const official: Actor = { type: "STAFF", id: offUser.id, name: "Test Official", role: "OFFICIAL" };
+  await prisma.roleAssignment.create({ data: { staffId: offUser.id, role: "ORGANIZER", scopeType: "TOURNAMENT", scopeId: t.id, tournamentId: t.id, assignedById: "test-admin" } });
   try {
     await rejects(transitionTournament(t.id, "PUBLISHED", { actor: official }), 409); // no events or dates yet
     await prisma.event.create({ data: { sportId: sport.id, tournamentId: t.id, name: "Open", gender: "MIXED" } });
-    await prisma.tournament.update({ where: { id: t.id }, data: { startDate: "2027-01-10" } });
+    await prisma.tournament.update({ where: { id: t.id }, data: { startDate: "2027-01-10", endDate: "2027-01-12" } });
     await transitionTournament(t.id, "PUBLISHED", { actor: official });
     await rejects(transitionTournament(t.id, "TOURNAMENT_IN_PROGRESS", { actor: official, reason: "testing a skip" }), 403); // skip: admin only
     await rejects(transitionTournament(t.id, "TOURNAMENT_IN_PROGRESS", { actor: admin }), 400); // skip: reason required
@@ -102,6 +107,9 @@ test("transitions are enforced and recorded permanently in the database", async 
     assert.equal(audits, 5, "every move is also in the audit log");
   } finally {
     await prisma.tournamentStatusChange.deleteMany({ where: { tournamentId: t.id } });
+    await prisma.roleAssignment.deleteMany({ where: { tournamentId: t.id } });
+    await prisma.auditLog.deleteMany({ where: { actorId: offUser.id } });
+    await prisma.staffUser.delete({ where: { id: offUser.id } });
     await prisma.auditLog.deleteMany({ where: { entityType: "Tournament", entityId: t.id } });
     await prisma.event.deleteMany({ where: { tournamentId: t.id } });
     await prisma.tournament.delete({ where: { id: t.id } });

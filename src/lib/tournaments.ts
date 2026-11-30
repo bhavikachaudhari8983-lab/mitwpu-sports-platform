@@ -37,7 +37,7 @@ export function toIstLocal(d: Date | null | undefined): string {
   return ist.toISOString().slice(0, 16);
 }
 
-type WindowFields = Pick<Tournament, "name" | "status" | "registrationOpensAt" | "registrationClosesAt">;
+type WindowFields = Pick<Tournament, "name" | "status" | "registrationOpensAt" | "registrationClosesAt"> & { visibility?: string };
 
 /**
  * Why students can't register for this tournament's events right now, or null if registration is open.
@@ -45,6 +45,7 @@ type WindowFields = Pick<Tournament, "name" | "status" | "registrationOpensAt" |
  */
 export function registrationWindowProblem(t: WindowFields | null | undefined, now = new Date()): string | null {
   if (!t) return null;
+  if (t.visibility === "PRIVATE") return `${t.name} isn't open for registration`;
   const stage: LifecycleStatus = fromLegacyStatus(t.status, t.registrationClosesAt, now);
   if (!ACCEPTS_REGISTRATIONS.includes(stage)) {
     if (stage === "DRAFT" || stage === "PUBLISHED") return `Registration for ${t.name} isn't open yet`;

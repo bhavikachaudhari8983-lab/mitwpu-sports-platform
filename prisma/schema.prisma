@@ -739,6 +739,47 @@ model Tournament {
   entryFee              Int?
   /// Age is computed on this date (AIU: 1 July of the session). YYYY-MM-DD.
   ageCutoffDate         String?
+  // ---- Part 3: identity & classification (each field independent of the others)
+  shortName             String?
+  /// Unique reference, e.g. "MWS-2027-HOOP". Generated when missing; editable by organisers.
+  code                  String?                  @unique
+  /// See TOURNAMENT_CATEGORIES in tournament-workflows.ts (CHAMPIONSHIP, LEAGUE, INVITATIONAL, …)
+  category              String?
+  /// INDIVIDUAL | TEAM | MIXED
+  competitionType       String?
+  /// Governing / sanctioning body, free text (e.g. "AIU"); null = none
+  governingBody         String?
+  /// Planned overall format in words (each event still has its own format)
+  formatSummary         String?
+  edition               String? // e.g. "5th edition" or "2027"
+  /// PRIVATE | INTERNAL | PUBLIC | INVITATION_ONLY (see tournament-workflows.ts)
+  visibility            String                   @default("PUBLIC")
+  /// Workflow switches: approval stage before publishing; registration stages (off for e.g. invitational with fixed squads)
+  requiresApproval      Boolean                  @default(false)
+  hasRegistration       Boolean                  @default(true)
+  participantLimit      Int?
+  teamLimit             Int?
+  /// Creation wizard: last completed step (0 = not started); drafts can be resumed
+  wizardStep            Int                      @default(0)
+  createdById           String?
+  /// Assigned approval reviewer (a platform administrator), when approval is required
+  reviewerId            String?
+  /// While POSTPONED: NEW_DATE_PENDING | NEW_DATE_CONFIRMED
+  postponementState     String?
+  completedAt           DateTime?
+  completedById         String?
+  archivedAt            DateTime?
+  cancelledAt           DateTime?
+  /// Logo / banner images in the private storage (served by /api/tournament-image/[id] only when the tournament is visible)
+  logoKey               String?
+  logoMime              String?
+  bannerKey             String?
+  bannerMime            String?
+  sports                TournamentSport[]
+  venues                TournamentVenue[]
+  activities            TournamentActivity[]
+  postponements         TournamentPostponement[]
+  reviews               TournamentReview[]
   createdAt             DateTime                 @default(now())
   updatedAt             DateTime                 @updatedAt
   events                Event[]
@@ -746,6 +787,10 @@ model Tournament {
   staff                 TournamentStaff[]
 
   @@index([status])
+  @@index([season])
+  @@index([scope])
+  @@index([hostInstitutionId])
+  @@index([startDate])
 }
 
 /// Every lifecycle move of a tournament. Never updated or deleted: the history of a tournament is this table.
@@ -1342,5 +1387,109 @@ model InstitutionNameMapping {
   createdAt      DateTime  @default(now())
   updatedAt      DateTime  @updatedAt
 
+  @@index([status])
+}
+
+// ============================================================ Tournament lifecycle (Part 3)
+/// Sports a tournament covers (planned at creation; events are added per sport).
+model TournamentSport {
+  id           String     @id @default(cuid())
+  tournamentId String
+  tournament   Tournament @relation(fields: [tournamentId], references: [id], onDelete: Cascade)
+  sportId      String
+  createdAt    DateTime   @default(now())
+
+  @@unique([tournamentId, sportId])
+  @@index([sportId])
+}
+
+/// Venues used by a tournament (one primary). Removing keeps the row (active = false) for history.
+model TournamentVenue {
+  id            String     @id @default(cuid())
+  tournamentId  String
+  tournament    Tournament @relation(fields: [tournamentId], references: [id], onDelete: Cascade)
+  venueId       String
+  isPrimary     Boolean    @default(false)
+  details       String? // tournament-specific notes: gates, parking, which halls
+  active        Boolean    @default(true)
+  addedAt       DateTime   @default(now())
+  removedAt     DateTime?
+  removedReason String?
+
+  @@unique([tournamentId, venueId])
+  @@index([venueId])
+}
+
+/// Activity timeline beside the status history: edits, date / venue changes, pause details, visibility, approval
+/// comments, notification results. Append-only; never edited.
+model TournamentActivity {
+  id           String     @id @default(cuid())
+  tournamentId String
+  tournament   Tournament @relation(fields: [tournamentId], references: [id], onDelete: Restrict)
+  /// CREATED | EDITED | DATE | VENUE | POSTPONEMENT | PAUSE | RESUME | APPROVAL | VISIBILITY | STAFF | NOTIFICATION | CANCELLATION | COMPLETION | ARCHIVE | REOPEN | EVENT | CORRECTION
+  category     String
+  action       String
+  field        String? // for DATE / EDITED: which field
+  oldValue     String?
+  newValue     String?
+  reason       String?
+  notes        String?
+  details      String? // JSON
+  actorId      String?
+  actorName    String
+  createdAt    DateTime   @default(now())
+
+  @@index([tournamentId, createdAt])
+  @@index([tournamentId, category])
+}
+
+/// One postponement: the dates before, the new dates (or pending), what is affected, who and when.
+model TournamentPostponement {
+  id                  String     @id @default(cuid())
+  tournamentId        String
+  tournament          Tournament @relation(fields: [tournamentId], references: [id], onDelete: Restrict)
+  reason              String
+  previousStartDate   String?
+  previousEndDate     String?
+  previousRegOpensAt  DateTime?
+  previousRegClosesAt DateTime?
+  newStartDate        String?
+  newEndDate          String?
+  newRegClosesAt      DateTime?
+  /// NEW_DATE_PENDING | NEW_DATE_CONFIRMED
+  state               String
+  venueAffected       Boolean    @default(false)
+  registrationChanges Boolean    @default(false)
+  invitationsAffected Boolean    @default(false)
+  delegationsAffected Boolean    @default(false)
+  fixturesAffected    Boolean    @default(false)
+  /// JSON counts measured at the time: scheduled matches, open invitations, live delegations, entries
+  affected            String?
+  notes               String?
+  actorId             String
+  actorName           String
+  createdAt           DateTime   @default(now())
+  confirmedAt         DateTime?
+  confirmedById       String?
+
+  @@index([tournamentId, createdAt])
+}
+
+/// Approval requests (when a tournament requires approval before publishing).
+model TournamentReview {
+  id            String     @id @default(cuid())
+  tournamentId  String
+  tournament    Tournament @relation(fields: [tournamentId], references: [id], onDelete: Restrict)
+  submittedById String
+  submittedAt   DateTime   @default(now())
+  note          String?
+  reviewerId    String?
+  /// SUBMITTED | APPROVED | REJECTED | CHANGES_REQUESTED
+  status        String     @default("SUBMITTED")
+  comments      String?
+  decidedById   String?
+  decidedAt     DateTime?
+
+  @@index([tournamentId, submittedAt])
   @@index([status])
 }

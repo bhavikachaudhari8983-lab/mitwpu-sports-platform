@@ -71,7 +71,9 @@ test("a badminton tournament from creation to archive", async () => {
   ids.event = event.id;
   await rejects(transitionTournament(t.id, "PUBLISHED", { actor: admin }), 409); // no dates yet
   await updateTournamentConfig(t.id, { description: "Inter-university shuttle cup", contactEmail: "sports@mitwpu.example", entryFee: 0 }, admin, null);
-  await prisma.tournament.update({ where: { id: t.id }, data: { startDate: "2027-01-15", endDate: "2027-01-16" } });
+  await prisma.tournament.update({ where: { id: t.id }, data: { startDate: "2027-01-15", endDate: "2027-01-16", category: "CHAMPIONSHIP", registrationOpensAt: new Date(Date.now() - 86_400_000), registrationClosesAt: new Date("2027-01-10T12:00:00Z") } });
+  await rejects(transitionTournament(t.id, "PUBLISHED", { actor: admin }), 409); // Part 3: no organiser assigned yet
+  await assignTournamentStaff(t.id, venueId, "ORGANIZER", null, admin, null);
   await transitionTournament(t.id, "PUBLISHED", { actor: admin });
   await transitionTournament(t.id, "REGISTRATION_OPEN", { actor: admin });
 

@@ -70,7 +70,8 @@ export const POST = route(async (req) => {
       await revokeRole(input.assignmentId, input.reason, actor as typeof actor & { type: "STAFF" }, ip);
       break;
     case "move":
-      await requirePermission(staff, "tournaments.lifecycle", { tournamentId: input.id });
+      // transitionTournament checks the permission each particular move needs (publish, cancel, archive…).
+      await requirePermission(staff, "tournaments.view", { tournamentId: input.id });
       await transitionTournament(input.id, input.to, { reason: input.reason, expectedFrom: input.expectedFrom, actor, ip });
       break;
     case "assign": {

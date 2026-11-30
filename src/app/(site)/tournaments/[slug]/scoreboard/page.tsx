@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
+import { publicViewer } from "@/lib/public-viewer";
 import { publicTournament } from "@/lib/public-tournament";
 import { formatIst } from "@/lib/tournaments";
 import { AutoRefresh } from "@/components/competition/auto-refresh";
@@ -9,7 +10,7 @@ export const metadata: Metadata = { title: "Scoreboard" };
 
 /** Big-screen scoreboard for the venue: live matches large, next matches below. Refreshes every 10 seconds. */
 export default async function Scoreboard({ params }: { params: Promise<{ slug: string }> }) {
-  const d = await publicTournament((await params).slug);
+  const d = await publicTournament((await params).slug, await publicViewer());
   if (!d) notFound();
   return (
     <div className="min-h-svh bg-stage p-6 text-stage-fg">

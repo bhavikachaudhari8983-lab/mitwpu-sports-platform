@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { ChevronRight } from "lucide-react";
+import { publicViewer } from "@/lib/public-viewer";
 import { publicTournamentList } from "@/lib/public-tournament";
 import { PageHero } from "@/components/layout/page-hero";
 import { Card, CardBody } from "@/components/ui/card";
@@ -10,7 +11,7 @@ export const metadata: Metadata = { title: "Tournaments", description: "MIT-WPU 
 export const dynamic = "force-dynamic";
 
 export default async function TournamentsPublic() {
-  const list = await publicTournamentList();
+  const list = await publicTournamentList(await publicViewer());
   return (
     <>
       <PageHero eyebrow="MIT-WPU Sports & Gymkhana" title="Tournaments" lead="Every tournament we run or host: information, fixtures, live scores and results." mark="PLAY" />

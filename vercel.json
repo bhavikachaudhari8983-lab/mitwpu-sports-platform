@@ -1,5 +1,15 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": "nextjs",
-  "regions": ["bom1"]
+  "regions": [
+    "bom1"
+  ],
+  "schedules": {
+    "tournament-lifecycle": {
+      "schedule": "5 * * * *",
+      "timezone": "Asia/Kolkata",
+      "path": "/api/cron/lifecycle",
+      "requestMethod": "GET"
+    }
+  }
 }

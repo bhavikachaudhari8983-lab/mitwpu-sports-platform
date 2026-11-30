@@ -12,7 +12,7 @@ const RULES: Array<{ prefix: string; roles: Role[]; pattern?: RegExp }> = [
   { prefix: "/api/admin/students", roles: ["ADMIN", "OFFICIAL", "MEDICAL", "COACH"], pattern: /^\/api\/admin\/students\/[^/]+\/entries$/ },
   // One tournament's dashboard and one event's competition screen: tournament staff (any global staff role) may open
   // them; the pages then check the tournament-scoped permission.
-  { prefix: "/admin/tournaments", roles: ["ADMIN", "OFFICIAL", "MEDICAL", "COACH"], pattern: /^\/admin\/tournaments\/[^/]+(\/(institutions|delegations\/[^/]+))?$/ },
+  { prefix: "/admin/tournaments", roles: ["ADMIN", "OFFICIAL", "MEDICAL", "COACH"], pattern: /^\/admin\/tournaments(\/[^/]+(\/(institutions|edit|manage|delegations\/[^/]+))?)?$/ },
   { prefix: "/admin/competition", roles: ["ADMIN", "OFFICIAL", "MEDICAL", "COACH"], pattern: /^\/admin\/competition\/[^/]+$/ },
   { prefix: "/portal", roles: ["REPRESENTATIVE"] },
   { prefix: "/api/portal", roles: ["REPRESENTATIVE"] },

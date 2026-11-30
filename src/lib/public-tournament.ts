@@ -3,7 +3,8 @@
 import { prisma } from "./prisma";
 import { sideOf } from "./competition";
 import { isPublishable } from "./result-status";
-import { PUBLIC_STATUSES, STATUS_LABEL, fromLegacyStatus, type LifecycleStatus } from "./tournament-lifecycle";
+import { PUBLIC_STATUSES, fromLegacyStatus, statusText } from "./tournament-lifecycle";
+import { visibleToPublic } from "./tournament-workflows";
 
 const sides = {
   homeTeam: { include: { school: true } }, awayTeam: { include: { school: true } },
@@ -11,11 +12,13 @@ const sides = {
   awayStudent: { select: { id: true, fullName: true, universityName: true, school: { select: { name: true } } } },
 } as const;
 
-export async function publicTournament(slug: string) {
+export async function publicTournament(slug: string, viewer: { role?: string; isOurUniversity?: boolean } | null = null) {
   const t = await prisma.tournament.findUnique({ where: { slug } });
   if (!t) return null;
   const stage = fromLegacyStatus(t.status, t.registrationClosesAt);
-  if (!PUBLIC_STATUSES.includes(stage)) return null; // drafts are private
+  if (!PUBLIC_STATUSES.includes(stage)) return null; // drafts / under review / approved are private
+  if (!visibleToPublic(t.visibility, viewer)) return null; // visibility never overrides permissions; it only narrows
+  const notice = await lifecycleNotice(t.id, stage);
   const [events, matches, changes, announcements] = await Promise.all([
     prisma.event.findMany({ where: { tournamentId: t.id, active: true }, include: { sport: true }, orderBy: [{ sport: { name: "asc" } }, { name: "asc" }] }),
     prisma.match.findMany({ where: { event: { tournamentId: t.id }, bye: false }, include: { event: { include: { sport: true } }, court: { include: { venue: true } }, ...sides }, orderBy: [{ scheduledAt: "asc" }, { round: "asc" }, { slot: "asc" }] }),
@@ -36,7 +39,7 @@ export async function publicTournament(slug: string) {
   };
   const all = matches.map(view);
   return {
-    t, stage, stageLabel: STATUS_LABEL[stage as LifecycleStatus],
+    t, stage, stageLabel: statusText(stage), notice,
     events: events.map((e) => ({ id: e.id, name: `${e.sport.name} · ${e.name}`, format: e.format })),
     live: all.filter((m) => m.status === "LIVE"),
     upcoming: all.filter((m) => m.status === "SCHEDULED").slice(0, 30),
@@ -47,7 +50,17 @@ export async function publicTournament(slug: string) {
   };
 }
 
-export async function publicTournamentList() {
+export async function publicTournamentList(viewer: { role?: string; isOurUniversity?: boolean } | null = null) {
   const ts = await prisma.tournament.findMany({ orderBy: [{ startDate: "desc" }] });
-  return ts.map((t) => ({ ...t, stage: fromLegacyStatus(t.status, t.registrationClosesAt) })).filter((t) => PUBLIC_STATUSES.includes(t.stage)).map((t) => ({ slug: t.slug, name: t.name, season: t.season, startDate: t.startDate, endDate: t.endDate, stageLabel: STATUS_LABEL[t.stage as LifecycleStatus], host: t.hostInstitution, scope: t.scope }));
+  return ts.map((t) => ({ ...t, stage: fromLegacyStatus(t.status, t.registrationClosesAt) })).filter((t) => PUBLIC_STATUSES.includes(t.stage) && visibleToPublic(t.visibility, viewer)).map((t) => ({ slug: t.slug, name: t.name, season: t.season, startDate: t.startDate, endDate: t.endDate, stageLabel: statusText(t.stage), host: t.hostInstitution, scope: t.scope }));
+}
+
+/** Public notice for a paused, postponed or cancelled tournament (the reason given, never internal notes). */
+async function lifecycleNotice(tournamentId: string, stage: string): Promise<{ kind: string; text: string } | null> {
+  if (!["SUSPENDED", "POSTPONED", "CANCELLED"].includes(stage)) return null;
+  const last = await prisma.tournamentStatusChange.findFirst({ where: { tournamentId, toStatus: stage }, orderBy: { createdAt: "desc" } });
+  const what = stage === "SUSPENDED" ? "paused" : stage === "POSTPONED" ? "postponed" : "cancelled";
+  const t = await prisma.tournament.findUnique({ where: { id: tournamentId }, select: { postponementState: true, startDate: true, endDate: true } });
+  const extra = stage === "POSTPONED" ? (t?.postponementState === "NEW_DATE_CONFIRMED" ? ` New dates: ${t.startDate} to ${t.endDate}.` : " New dates will be announced.") : "";
+  return { kind: stage, text: `This tournament is ${what}${last?.reason ? `: ${last.reason}` : "."}${extra}` };
 }

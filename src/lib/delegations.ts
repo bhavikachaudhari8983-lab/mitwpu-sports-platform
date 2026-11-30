@@ -202,6 +202,8 @@ export async function startDelegation(tournamentId: string, institutionId: strin
   if (!ACCEPTING.includes(t.status)) throw new ApiError(409, "This tournament isn't taking delegations right now.");
   await expireInvitations({ tournamentId, institutionId });
   const inv = await prisma.tournamentInvitation.findUnique({ where: { tournamentId_institutionId: { tournamentId, institutionId } } });
+  if (!inv && t.visibility === "INVITATION_ONLY") throw new ApiError(409, "This tournament is by invitation only.");
+  if (t.visibility === "PRIVATE") throw new ApiError(409, "This tournament isn't open to delegations.");
   if (inv && inv.status === "INVITED") throw new ApiError(409, "Accept the invitation first.");
   if (inv && inv.status !== "ACCEPTED") throw new ApiError(409, `Your institution's invitation was ${inv.status.toLowerCase()}. Contact the organisers.`);
   const inst = await prisma.institution.findUniqueOrThrow({ where: { id: institutionId } });
@@ -304,13 +306,13 @@ export async function reviewDelegation(id: string, action: ReviewAction, reasonT
 }
 
 /** Called when a tournament is cancelled: open invitations are withdrawn and live delegations cancelled (recorded). */
-export async function closeForCancelledTournament(tournamentId: string, actor: Actor) {
-  const dels = await prisma.delegation.findMany({ where: { tournamentId, status: { notIn: FINAL } } });
+export async function closeForCancelledTournament(tournamentId: string, actor: Actor, opts: { withdrawInvitations: boolean; cancelDelegations: boolean } = { withdrawInvitations: true, cancelDelegations: true }) {
+  const dels = opts.cancelDelegations ? await prisma.delegation.findMany({ where: { tournamentId, status: { notIn: FINAL } } }) : [];
   for (const d of dels) {
     await prisma.delegation.update({ where: { id: d.id }, data: { status: "CANCELLED", reviewNote: "Tournament cancelled" } });
     await logEvent({ entityType: "DELEGATION", entityId: d.id, institutionId: d.institutionId, tournamentId, action: "CANCELLED", fromStatus: d.status, toStatus: "CANCELLED", reason: "Tournament cancelled", actor });
   }
-  const invs = await prisma.tournamentInvitation.findMany({ where: { tournamentId, status: "INVITED" } });
+  const invs = opts.withdrawInvitations ? await prisma.tournamentInvitation.findMany({ where: { tournamentId, status: "INVITED" } }) : [];
   for (const i of invs) {
     await prisma.tournamentInvitation.update({ where: { id: i.id }, data: { status: "WITHDRAWN", responseNote: "Tournament cancelled" } });
     await logEvent({ entityType: "INVITATION", entityId: i.id, institutionId: i.institutionId, tournamentId, action: "WITHDRAWN", fromStatus: "INVITED", toStatus: "WITHDRAWN", reason: "Tournament cancelled", actor });

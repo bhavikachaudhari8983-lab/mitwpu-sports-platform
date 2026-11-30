@@ -69,7 +69,7 @@ export async function getHomeData() {
     loadMatches({ status: "SCHEDULED", scheduledAt: { gte: now }, OR: [{ homeTeamId: { not: null } }, { homeStudentId: { not: null } }] }, { scheduledAt: "asc" }, 4),
     loadMatches({ status: { in: ["COMPLETED", "WALKOVER"] } }, { updatedAt: "desc" }, 4),
     prisma.tournament.findMany({
-      where: { status: { in: [...ACTIVE_STATUSES, "ACTIVE"] } },
+      where: { status: { in: [...ACTIVE_STATUSES, "ACTIVE"] }, visibility: { in: ["PUBLIC", "INVITATION_ONLY"] } },
       orderBy: [{ registrationClosesAt: "asc" }, { startDate: "asc" }],
       include: { events: { where: { active: true }, select: { sport: { select: { name: true } } } } },
     }),

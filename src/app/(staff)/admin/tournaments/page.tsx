@@ -1,72 +1,86 @@
 import type { Metadata } from "next";
+import Link from "next/link";
+import { Plus } from "lucide-react";
 import { requireStaffPage } from "@/lib/rbac";
 import { prisma } from "@/lib/prisma";
-import { ENTRY_HOLDER } from "@/lib/eligibility";
-import { formatIst, registrationWindowProblem, toIstLocal, type TournamentScope } from "@/lib/tournaments";
-import { MAIN_PATH, STATUS_LABEL, availableMoves, checkTransition, fromLegacyStatus, LIFECYCLE_STATUSES, type LifecycleStatus } from "@/lib/tournament-lifecycle";
+import { can, isGlobalAdmin } from "@/lib/permissions";
+import { SCOPE_LABEL, TOURNAMENT_SCOPES, type TournamentScope } from "@/lib/tournaments";
+import { PHASES, PHASE_LABEL, PHASE_TONE } from "@/lib/tournament-lifecycle";
+import { LIST_VIEWS, listTournaments, type ListFilter } from "@/lib/tournament-list";
+import { applyDeadlines } from "@/lib/tournament-workflows";
 import { PageHeader } from "@/components/ui/card";
-import { TournamentsPanel, type TournamentRow } from "@/components/admin/tournaments-panel";
-import { TOURNAMENT_ROLES, TOURNAMENT_ROLE_LABEL } from "@/lib/permissions";
-import { listAssignments } from "@/lib/role-assignments";
+import { Badge } from "@/components/ui/badge";
+import { EmptyState } from "@/components/ui/feedback";
+import { buttonClass } from "@/components/ui/button";
 
 export const metadata: Metadata = { title: "Tournaments" };
 export const dynamic = "force-dynamic";
 
-export default async function TournamentsPage() {
-  await requireStaffPage(["ADMIN"], "/admin/tournaments");
-  const [tournaments, events, entries] = await Promise.all([
-    prisma.tournament.findMany({ orderBy: [{ startDate: "desc" }],include: { _count: { select: { events: true } }, statusChanges: { orderBy: { createdAt: "desc" }, take: 20 } } }),
-    prisma.event.findMany({ include: { sport: true }, orderBy: [{ sport: { name: "asc" } }, { name: "asc" }] }),
-    prisma.registration.findMany({ where: { student: ENTRY_HOLDER }, select: { event: { select: { tournamentId: true } } } }),
+type SP = Record<keyof ListFilter, string | undefined>;
+
+/** All tournaments (platform administrators) or your own (tournament staff): views, search, filters, sort, pages. */
+export default async function TournamentsPage({ searchParams }: { searchParams: Promise<SP> }) {
+  const me = await requireStaffPage(["ADMIN", "OFFICIAL", "MEDICAL", "COACH"], "/admin/tournaments");
+  await applyDeadlines(); // registration deadlines that passed close registration (recorded as done by the system)
+  const sp = await searchParams;
+  const list = await listTournaments({ ...sp, page: Number(sp.page) || 1 }, me);
+  const admin = isGlobalAdmin(me);
+  const [sports, seasons, hosts, organisers] = await Promise.all([
+    prisma.sport.findMany({ orderBy: { name: "asc" }, select: { id: true, name: true } }),
+    prisma.tournament.findMany({ distinct: ["season"], select: { season: true }, orderBy: { season: "desc" } }),
+    prisma.institution.findMany({ where: { hostedTournaments: { some: {} } }, select: { id: true, officialName: true } }),
+    admin ? prisma.staffUser.findMany({ where: { id: { in: (await prisma.roleAssignment.findMany({ where: { status: "ACTIVE", role: { in: ["TOURNAMENT_ADMIN", "ORGANIZER"] } }, select: { staffId: true } })).map((r) => r.staffId) } }, select: { id: true, name: true } }) : Promise.resolve([]),
   ]);
-  const [staffList, courts] = await Promise.all([
-    prisma.staffUser.findMany({ where: { active: true, status: "ACTIVE", role: { not: "TEAM_MANAGER" } }, select: { id: true, name: true, role: true }, orderBy: { name: "asc" } }),
-    prisma.court.findMany({ where: { active: true }, include: { venue: true }, orderBy: [{ venue: { name: "asc" } }, { name: "asc" }] }),
-  ]);
-  const allAssignments = await listAssignments({});
-  const entryCount = new Map<string, number>();
-  for (const r of entries) if (r.event.tournamentId) entryCount.set(r.event.tournamentId, (entryCount.get(r.event.tournamentId) ?? 0) + 1);
-  // Running tournaments first (in lifecycle order), then drafts, then finished/cancelled ones.
-  const rank = (st: LifecycleStatus) => (st === "DRAFT" ? 100 : st === "ARCHIVED" || st === "CANCELLED" ? 200 : MAIN_PATH.indexOf(st as (typeof MAIN_PATH)[number]));
-  const rows: TournamentRow[] = tournaments
-    .map((t) => {
-      const problem = registrationWindowProblem(t);
-      const stage = fromLegacyStatus(t.status, t.registrationClosesAt);
-      const moves = availableMoves(stage, t.resumeStatus, true);
-      // Admins may also jump stages or go further back, with a reason (recorded as such).
-      const adminMoves = LIFECYCLE_STATUSES.filter((to) => {
-        const c = checkTransition(stage, to, t.resumeStatus);
-        return c.ok && !moves.some((m) => m.to === to);
-      });
-      return {
-        id: t.id, name: t.name, season: t.season, startDate: t.startDate, endDate: t.endDate,
-        opensAt: toIstLocal(t.registrationOpensAt), closesAt: toIstLocal(t.registrationClosesAt),
-        stage, stageLabel: STATUS_LABEL[stage], resumeLabel: t.resumeStatus && t.resumeStatus in STATUS_LABEL ? STATUS_LABEL[t.resumeStatus as LifecycleStatus] : null,
-        scope: (t.scope as TournamentScope) ?? "INTERNAL", hostInstitution: t.hostInstitution,
-        moves: moves.map((m) => ({ ...m, label: STATUS_LABEL[m.to] })),
-        adminMoves: adminMoves.map((to) => ({ to, label: STATUS_LABEL[to] })),
-        history: t.statusChanges.map((h) => ({ id: h.id, at: formatIst(h.createdAt), from: h.fromStatus in STATUS_LABEL ? STATUS_LABEL[h.fromStatus as LifecycleStatus] : h.fromStatus, to: h.toStatus in STATUS_LABEL ? STATUS_LABEL[h.toStatus as LifecycleStatus] : h.toStatus, by: h.actorName, reason: h.reason, skipped: h.skipped })),
-        config: {
-          description: t.description ?? "", venueText: t.venueText ?? "", timezone: t.timezone, rulesText: t.rulesText ?? "", termsText: t.termsText ?? "",
-          withdrawalPolicy: t.withdrawalPolicy ?? "", disqualificationRules: t.disqualificationRules ?? "", organisingCommittee: t.organisingCommittee ?? "",
-          sponsorsText: t.sponsorsText ?? "", contactName: t.contactName ?? "", contactEmail: t.contactEmail ?? "", contactPhone: t.contactPhone ?? "",
-          emergencyInfo: t.emergencyInfo ?? "", requiredDocs: t.requiredDocs ?? "", entryFee: t.entryFee == null ? "" : String(t.entryFee), ageCutoffDate: t.ageCutoffDate ?? "",
-        },
-        assignments: allAssignments.filter((a) => a.tournamentId === t.id).map((a) => ({ id: a.id, staffId: a.staffId, name: a.staffName, role: a.role, roleLabel: a.roleLabel, court: a.scopeType === "COURT" ? a.scopeLabel : null, expiresAt: a.expiresAt ? formatIst(a.expiresAt) : null, assignedBy: a.assignedByName })),
-        events: t._count.events, entries: entryCount.get(t.id) ?? 0,
-        registrationOpen: !problem,
-        registrationNote: problem ?? (t.registrationClosesAt ? `Registration open until ${formatIst(t.registrationClosesAt)}` : "Registration open (no closing date set)"),
-      };
-    })
-    .sort((a, b) => rank(a.stage) - rank(b.stage));
+  const qs = (patch: Partial<SP>) => `?${new URLSearchParams(Object.entries({ ...sp, ...patch }).filter(([, v]) => v) as Array<[string, string]>).toString()}`;
+  const sel = "mt-1 block min-h-11 rounded-lg border border-border-strong bg-surface px-3";
+  const view = sp.view ?? "all";
   return (
     <div className="space-y-6">
-      <PageHeader title="Tournaments" description="Every competition, from setup to archive: who can enter, dates, registration window, its stage in the tournament lifecycle and the full history of changes." />
-      <TournamentsPanel
-        staff={staffList}
-        courts={courts.map((c) => ({ id: c.id, label: `${c.venue.name} · ${c.name}` }))}
-        roles={TOURNAMENT_ROLES.map((r) => ({ value: r, label: TOURNAMENT_ROLE_LABEL[r] }))}
-        tournaments={rows} events={events.map((e) => ({ id: e.id, label: `${e.sport.name} · ${e.name}${e.active ? "" : " (inactive)"}`, tournamentId: e.tournamentId }))} />
+      <PageHeader title="Tournaments" description={admin ? "Every tournament, from draft to archive." : "The tournaments you have a role in."} actions={(await can(me, "tournaments.create")) ? <Link href="/admin/tournaments/new" className={buttonClass("primary", "md")}><Plus className="size-4" aria-hidden /> New tournament</Link> : undefined} />
+      <nav aria-label="Views" className="flex flex-wrap gap-2">
+        {Object.entries(LIST_VIEWS).map(([k, v]) => <Link key={k} href={qs({ view: k, phase: undefined, page: undefined })} aria-current={view === k ? "page" : undefined} className={`rounded-full px-4 py-2 text-small font-medium ${view === k ? "bg-tint text-tint-fg" : "border border-border-strong hover:bg-surface-2"}`}>{v.label}</Link>)}
+      </nav>
+      <form className="flex flex-wrap items-end gap-2" role="search">
+        <input type="hidden" name="view" value={view} />
+        <label className="text-small">Name or code<input name="q" defaultValue={sp.q} className={sel} /></label>
+        <label className="text-small">Status<select name="phase" defaultValue={sp.phase} className={sel}><option value="">Any</option>{PHASES.map((p) => <option key={p} value={p}>{PHASE_LABEL[p]}</option>)}</select></label>
+        <label className="text-small">Sport<select name="sportId" defaultValue={sp.sportId} className={sel}><option value="">Any</option>{sports.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select></label>
+        <label className="text-small">Season<select name="season" defaultValue={sp.season} className={sel}><option value="">Any</option>{seasons.map((s) => <option key={s.season}>{s.season}</option>)}</select></label>
+        <label className="text-small">Participation<select name="scope" defaultValue={sp.scope} className={sel}><option value="">Any</option>{TOURNAMENT_SCOPES.map((s) => <option key={s} value={s}>{SCOPE_LABEL[s]}</option>)}</select></label>
+        <label className="text-small">Host<select name="hostId" defaultValue={sp.hostId} className={sel}><option value="">Any</option>{hosts.map((h) => <option key={h.id} value={h.id}>{h.officialName}</option>)}</select></label>
+        {admin && <label className="text-small">Organiser<select name="organizerId" defaultValue={sp.organizerId} className={sel}><option value="">Any</option>{organisers.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}</select></label>}
+        <label className="text-small">From<input type="date" name="from" defaultValue={sp.from} className={sel} /></label>
+        <label className="text-small">To<input type="date" name="to" defaultValue={sp.to} className={sel} /></label>
+        <label className="text-small">Sort<select name="sort" defaultValue={sp.sort} className={sel}><option value="">Newest start date</option><option value="start-asc">Oldest start date</option><option value="name">Name</option><option value="updated">Recently changed</option></select></label>
+        <button className="min-h-11 rounded-lg border border-border-strong px-4 font-medium hover:bg-surface-2">Apply</button>
+      </form>
+      {list.rows.length === 0 ? <EmptyState title="No tournaments here" description={admin ? "Change the view or filters, or create a tournament." : "When you are given a role in a tournament, it appears here."} /> : (
+        <>
+          <p className="text-small text-muted">{list.total} tournament(s) · page {list.page} of {list.pages}</p>
+          <div className="overflow-x-auto rounded-xl border border-border">
+            <table className="w-full text-left text-small">
+              <thead className="bg-surface-2"><tr><th className="p-3">Tournament</th><th className="p-3">Status</th><th className="p-3">Sport(s)</th><th className="p-3">Dates</th><th className="p-3">Participation · host</th><th className="p-3">Venue</th><th className="p-3">Organiser(s)</th></tr></thead>
+              <tbody className="divide-y divide-border">
+                {list.rows.map((r) => (
+                  <tr key={r.id}>
+                    <td className="p-3"><Link href={`/admin/tournaments/${r.id}`} className="font-semibold underline-offset-4 hover:underline">{r.name}</Link><span className="block font-mono text-muted">{r.code} · {r.season}</span></td>
+                    <td className="p-3"><Badge tone={PHASE_TONE[r.phase]}>{r.statusText}</Badge>{r.phase === "POSTPONED" && <span className="block text-muted">{r.postponementState === "NEW_DATE_CONFIRMED" ? "new dates confirmed" : "new date pending"}</span>}<span className="block text-muted">{r.visibility.toLowerCase().replace("_", "-")}</span></td>
+                    <td className="p-3">{r.sports.join(", ") || "—"}</td>
+                    <td className="p-3">{r.startDate ?? "?"} – {r.endDate ?? "?"}</td>
+                    <td className="p-3">{SCOPE_LABEL[r.scope as TournamentScope] ?? r.scope}{r.host ? <span className="block text-muted">{r.host}</span> : null}</td>
+                    <td className="p-3">{r.venue ?? "—"}</td>
+                    <td className="p-3">{r.organisers.join(", ") || <span className="text-warning-fg">none assigned</span>}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <nav aria-label="Pages" className="flex gap-2">
+            {list.page > 1 && <Link href={qs({ page: String(list.page - 1) })} className="rounded-lg border border-border-strong px-4 py-2">← Previous</Link>}
+            {list.page < list.pages && <Link href={qs({ page: String(list.page + 1) })} className="rounded-lg border border-border-strong px-4 py-2">Next →</Link>}
+          </nav>
+        </>
+      )}
     </div>
   );
 }

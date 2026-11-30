@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { MonitorPlay } from "lucide-react";
+import { publicViewer } from "@/lib/public-viewer";
 import { publicTournament } from "@/lib/public-tournament";
 import { formatIst } from "@/lib/tournaments";
 import { PageHero } from "@/components/layout/page-hero";
@@ -11,7 +12,7 @@ import { buttonClass } from "@/components/ui/button";
 
 export const dynamic = "force-dynamic";
 export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> {
-  const d = await publicTournament((await params).slug);
+  const d = await publicTournament((await params).slug, await publicViewer());
   return { title: d?.t.name ?? "Tournament" };
 }
 
@@ -36,7 +37,7 @@ function MatchLine({ m }: { m: M }) {
 
 /** Public tournament page: information, live, upcoming, schedule changes, results. No private data. */
 export default async function TournamentPage({ params }: { params: Promise<{ slug: string }> }) {
-  const d = await publicTournament((await params).slug);
+  const d = await publicTournament((await params).slug, await publicViewer());
   if (!d) notFound();
   const { t } = d;
   const info: Array<[string, string | null]> = [["Venues", t.venueText], ["Rules", t.rulesText], ["Terms", t.termsText], ["Withdrawal policy", t.withdrawalPolicy], ["Disqualification", t.disqualificationRules], ["Organising committee", t.organisingCommittee], ["Sponsors", t.sponsorsText], ["Emergency / medical", t.emergencyInfo]];
@@ -46,6 +47,20 @@ export default async function TournamentPage({ params }: { params: Promise<{ slu
       <PageHero eyebrow={`${d.stageLabel} · Season ${t.season}${t.hostInstitution ? ` · ${t.hostInstitution}` : ""}`} title={t.name} lead={t.description ?? undefined} mark="LIVE">
         <Link href={`/tournaments/${t.slug}/scoreboard`} className={buttonClass("volt", "md")}><MonitorPlay className="size-4" aria-hidden /> Venue scoreboard</Link>
       </PageHero>
+      {(t.bannerKey || t.logoKey) && (
+        <div className="mx-auto flex max-w-6xl items-center gap-4 px-4 pt-6">
+          {/* eslint-disable-next-line @next/next/no-img-element -- permission-checked image route; the optimiser would fetch without the viewer's session */}
+          {t.logoKey && <img src={`/api/tournament-image/${t.id}?kind=logo`} alt={`${t.name} logo`} className="size-20 shrink-0 rounded-lg border border-border bg-white object-contain" />}
+          {/* eslint-disable-next-line @next/next/no-img-element -- permission-checked image route; the optimiser would fetch without the viewer's session */}
+          {t.bannerKey && <img src={`/api/tournament-image/${t.id}?kind=banner`} alt="" className="h-24 min-w-0 flex-1 rounded-lg border border-border object-cover" />}
+        </div>
+      )}
+      {d.notice && (
+        <div className="mx-auto max-w-6xl px-4 pt-6">
+          <p role="status" className={`rounded-xl border p-4 font-semibold ${d.notice.kind === "CANCELLED" ? "border-[#b91c1c] text-[#b91c1c]" : "border-[#b45309] text-[#b45309]"}`}>{d.notice.text}</p>
+        </div>
+      )}
+      {t.visibility === "INVITATION_ONLY" && <p className="mx-auto max-w-6xl px-4 pt-4 text-small text-muted">Participation is by invitation only.</p>}
       <div className="mx-auto grid max-w-6xl gap-6 px-4 py-8 lg:grid-cols-3">
         <div className="space-y-6 lg:col-span-2">
           {d.live.length > 0 && <Card><CardHeader title="Live now" /><CardBody><ul className="divide-y divide-border">{d.live.map((m) => <MatchLine key={m.id} m={m} />)}</ul></CardBody></Card>}

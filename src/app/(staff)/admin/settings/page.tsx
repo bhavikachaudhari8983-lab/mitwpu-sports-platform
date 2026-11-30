@@ -17,16 +17,15 @@ const SECTIONS = [
 ];
 
 export default async function SettingsPage() {
-  const me = await requireStaffPage(["ADMIN"], "/admin/settings");
+  await requireStaffPage(["ADMIN"], "/admin/settings");
   const campuses = await prisma.campus.findMany({ orderBy: { name: "asc" }, include: { schools: { orderBy: { name: "asc" }, include: { _count: { select: { students: true, teams: true } } } } } });
-  const [settings, categories, sports, staff, deletions] = await Promise.all([
+  const [settings, categories, sports, deletions] = await Promise.all([
     getSettings(),
     prisma.ageCategory.findMany({ orderBy: { sortOrder: "asc" } }),
     prisma.sport.findMany({
       orderBy: { name: "asc" },
       include: { events: { orderBy: { name: "asc" }, include: { _count: { select: { registrations: true } } } }, weightCategories: { orderBy: [{ gender: "asc" }, { maxKg: "asc" }] } },
     }),
-    prisma.staffUser.findMany({ orderBy: [{ role: "asc" }, { name: "asc" }], include: { sport: { select: { name: true } } } }),
     prisma.deletionRequest.findMany({ orderBy: { createdAt: "desc" }, take: 50 }),
   ]);
 
@@ -50,11 +49,7 @@ export default async function SettingsPage() {
           weightCategories: [...s.weightCategories].sort((a, b) => (a.gender === b.gender ? (a.maxKg ?? 999) - (b.maxKg ?? 999) : 0)),
         }))}
       />
-      <StaffPanel
-        currentId={me.id}
-        sports={sports.map((s) => ({ id: s.id, name: s.name }))}
-        staff={staff.map((u) => ({ id: u.id, name: u.name, email: u.email, role: u.role, active: u.active, lastLoginAt: u.lastLoginAt?.toISOString() ?? null, sport: u.sport?.name ?? null }))}
-      />
+      <StaffPanel />
       <DeletionPanel
         retentionDays={settings.retentionDays}
         requests={deletions.map((d) => ({ id: d.id, studentId: d.studentId, studentLabel: d.studentLabel, reason: d.reason, status: d.status, createdAt: d.createdAt.toISOString(), processedAt: d.processedAt?.toISOString() ?? null }))}

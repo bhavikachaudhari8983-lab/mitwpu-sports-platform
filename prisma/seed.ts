@@ -17,19 +17,21 @@ import { DEFAULT_SETTINGS } from "../src/lib/settings";
 import { normaliseName } from "../src/lib/utils";
 import { UNIVERSITY_NAME } from "../src/lib/constants";
 import { schoolCodeFor } from "../src/services/mock/erp";
-import { finaliseResults, generateFixtures, recordResult, applyLiveTaps } from "../src/lib/competition";
+import { finaliseResults, generateFixtures, recordResult } from "../src/lib/competition";
+import { syncScoreEvents } from "../src/lib/live-scoring";
+import { upgradeToTms } from "../src/lib/upgrade";
 import { issueForEvent } from "../src/lib/certificates";
 import { sendAnnouncement } from "../src/lib/announcements";
 
 const prisma = new PrismaClient();
 
 export const DEMO_STAFF = [
-  { email: "admin@sportssphere.example", name: "Asha Admin (demo)", role: "ADMIN", password: "Admin@12345" },
+  { email: "admin@mitwpu.example", name: "Asha Admin (demo)", role: "SUPER_ADMIN", password: "Admin@12345" },
   // Second admin: DOB corrections need two different admins (maker–checker).
-  { email: "admin2@sportssphere.example", name: "Ravi Admin (demo)", role: "ADMIN", password: "Admin2@12345" },
-  { email: "official@sportssphere.example", name: "Omar Official (demo)", role: "OFFICIAL", password: "Official@12345" },
-  { email: "medical@sportssphere.example", name: "Dr. Mira Medical (demo)", role: "MEDICAL", password: "Medical@12345" },
-  { email: "coach@sportssphere.example", name: "Coach Kiran (demo, Football)", role: "COACH", password: "Coach@12345", sport: "Football" },
+  { email: "admin2@mitwpu.example", name: "Ravi Admin (demo)", role: "ADMIN", password: "Admin2@12345" },
+  { email: "official@mitwpu.example", name: "Omar Official (demo)", role: "OFFICIAL", password: "Official@12345" },
+  { email: "medical@mitwpu.example", name: "Dr. Mira Medical (demo)", role: "MEDICAL", password: "Medical@12345" },
+  { email: "coach@mitwpu.example", name: "Coach Kiran (demo, Football)", role: "COACH", password: "Coach@12345", sport: "Football" },
 ] as const;
 
 async function clearUploads() {
@@ -51,6 +53,11 @@ async function addDoc(studentId: string, type: string, source: string, data: Uin
 const daysAgo = (n: number) => new Date(Date.now() - n * 86400000);
 
 async function main() {
+  // This seed ERASES the database and fills it with demo people. Never let it touch a real (Postgres) database by accident.
+  const url = process.env.DATABASE_URL ?? "";
+  if (!url.startsWith("file:") && process.env.ALLOW_DEMO_SEED !== "1") {
+    throw new Error("Refusing to run the demo seed: it erases the database, and DATABASE_URL is not a local SQLite file. Set ALLOW_DEMO_SEED=1 only for a throwaway database.");
+  }
   console.log("Clearing database and uploads…");
   await prisma.$transaction([
     prisma.auditLog.deleteMany(),
@@ -58,7 +65,10 @@ async function main() {
     prisma.certificate.deleteMany(),
     prisma.placing.deleteMany(),
     prisma.scoreEvent.deleteMany(),
+    prisma.matchOfficial.deleteMany(),
     prisma.match.deleteMany(),
+    prisma.court.deleteMany(),
+    prisma.venue.deleteMany(),
     prisma.teamMember.deleteMany(),
     prisma.team.deleteMany(),
     prisma.reviewLock.deleteMany(),
@@ -71,13 +81,39 @@ async function main() {
     prisma.verificationCheck.deleteMany(),
     prisma.document.deleteMany(),
     prisma.deletionRequest.deleteMany(),
+    prisma.notification.deleteMany(),
     prisma.student.deleteMany(),
     prisma.college.deleteMany(),
     prisma.school.deleteMany(),
     prisma.campus.deleteMany(),
+    // Institutions & Delegations, and accounts / roles (Part 1–2)
+    prisma.institutionDocument.deleteMany(),
+    prisma.delegationEvent.deleteMany(),
+    prisma.delegationManager.deleteMany(),
+    prisma.delegation.deleteMany(),
+    prisma.tournamentInvitation.deleteMany(),
+    prisma.institutionRepresentative.deleteMany(),
+    prisma.institutionAlias.deleteMany(),
+    prisma.institutionEvent.deleteMany(),
+    prisma.institutionMerge.deleteMany(),
+    prisma.institutionNameMapping.deleteMany(),
+    prisma.institution.updateMany({ data: { parentId: null } }),
+    prisma.institution.deleteMany(),
+    prisma.roleAssignment.deleteMany(),
+    prisma.accountStatusChange.deleteMany(),
+    prisma.authToken.deleteMany(),
     prisma.staffUser.deleteMany(),
     prisma.weightCategory.deleteMany(),
     prisma.event.deleteMany(),
+    // Tournament lifecycle history (Part 3)
+    prisma.tournamentActivity.deleteMany(),
+    prisma.tournamentPostponement.deleteMany(),
+    prisma.tournamentReview.deleteMany(),
+    prisma.tournamentVenue.deleteMany(),
+    prisma.tournamentSport.deleteMany(),
+    prisma.tournamentStatusChange.deleteMany(),
+    prisma.tournamentStaff.deleteMany(),
+    prisma.tournament.deleteMany(),
     prisma.sport.deleteMany(),
     prisma.ageCategory.deleteMany(),
     prisma.otpChallenge.deleteMany(),
@@ -147,6 +183,20 @@ async function main() {
   };
 
   // Staff
+  // Tournaments (fictional demo set-up). Every event belongs to one; registration is open for the current one.
+  const day = 86_400_000;
+  const current = await prisma.tournament.create({
+    data: {
+      name: DEFAULT_SETTINGS.meetName, slug: "mitwpu-inter-university-games-2026", season: "2026-27",
+      startDate: "2026-12-01", endDate: "2026-12-10",
+      registrationOpensAt: new Date(Date.now() - 30 * day), registrationClosesAt: new Date(Date.now() + 60 * day), status: "REGISTRATION_OPEN",
+    },
+  });
+  await prisma.event.updateMany({ where: { tournamentId: null }, data: { tournamentId: current.id } });
+  await prisma.tournament.create({
+    data: { name: "Hoop It Up 2027 (demo)", slug: "hoop-it-up-2027-demo", season: "2027-28", startDate: "2027-08-27", endDate: "2027-08-30", registrationOpensAt: new Date("2027-07-01T09:00:00+05:30"), registrationClosesAt: new Date("2027-08-15T23:59:00+05:30"), status: "DRAFT" },
+  });
+
   const staff: Record<string, string> = {};
   for (const s of DEMO_STAFF) {
     const u = await prisma.staffUser.create({
@@ -161,6 +211,7 @@ async function main() {
     staff[s.role] ??= u.id;
     staff[s.email] = u.id;
   }
+  staff.ADMIN = staff["admin@mitwpu.example"]; // seeded admin actions are by Asha (the super admin)
 
   // Colleges
   const trustedCollege = await prisma.college.create({
@@ -404,7 +455,7 @@ async function main() {
     for (const eventId of eventIds) await prisma.registration.create({ data: { studentId: st.id, eventId } });
     return st;
   };
-  const admin = { type: "STAFF" as const, id: staff.ADMIN, name: "Asha Admin (demo)", role: "ADMIN" as const };
+  const admin = { type: "STAFF" as const, id: staff.ADMIN, name: "Asha Admin (demo)", role: "SUPER_ADMIN" as const };
   const official = { type: "STAFF" as const, id: staff.OFFICIAL, name: "Omar Official (demo)", role: "OFFICIAL" as const };
 
   // a) Football men: 4 school squads, league, half played, one match live.
@@ -423,7 +474,13 @@ async function main() {
   const fm = await prisma.match.findMany({ where: { eventId: football.id }, orderBy: [{ round: "asc" }, { slot: "asc" }] });
   const scores: Array<[number, number]> = [[2, 1], [0, 0], [3, 2], [1, 1]];
   for (let k = 0; k < 4; k++) await recordResult(fm[k].id, { homeScore: scores[k][0], awayScore: scores[k][1] }, official, null);
-  await applyLiveTaps(fm[4].id, [{ clientId: "seed-tap-1", side: "HOME", delta: 1, at: new Date(Date.now() - 600000).toISOString() }, { clientId: "seed-tap-2", side: "AWAY", delta: 1, at: new Date(Date.now() - 300000).toISOString() }, { clientId: "seed-tap-3", side: "HOME", delta: 1, at: new Date().toISOString() }], official);
+  // A live match scored from a (demo) phone: goal, goal, goal as sport events, synced like a real device.
+  const t0 = Date.now();
+  await syncScoreEvents(fm[4].id, "seed-device-001", [
+    { id: "seed-ev-0001", seq: 1, kind: "SCORE", side: "HOME", value: 1, at: new Date(t0 - 600000).toISOString() },
+    { id: "seed-ev-0002", seq: 2, kind: "SCORE", side: "AWAY", value: 1, at: new Date(t0 - 300000).toISOString() },
+    { id: "seed-ev-0003", seq: 3, kind: "SCORE", side: "HOME", value: 1, at: new Date(t0).toISOString() },
+  ], official);
 
   // b) Badminton women's singles: knockout, finished, certificates issued.
   const badminton = eventOf("Badminton", "FEMALE", "Singles");
@@ -454,6 +511,23 @@ async function main() {
   await issueForEvent(sprint.id, admin, null);
 
   // d) Announcements
+  // Venues & courts (fictional). Matches of the same round go on different courts, so nothing clashes.
+  const ground = await prisma.venue.create({ data: { name: "Main Campus Sports Complex (demo)", address: "Main Campus (fictional)" } });
+  const courtIds: Record<string, string[]> = {
+    football: [(await prisma.court.create({ data: { venueId: ground.id, name: "Football Ground A" } })).id, (await prisma.court.create({ data: { venueId: ground.id, name: "Football Ground B" } })).id],
+    badminton: [(await prisma.court.create({ data: { venueId: ground.id, name: "Badminton Court 1" } })).id, (await prisma.court.create({ data: { venueId: ground.id, name: "Badminton Court 2" } })).id],
+  };
+  await prisma.court.create({ data: { venueId: ground.id, name: "Athletics Track" } });
+  for (const [evId, key] of [[football.id, "football"], [badminton.id, "badminton"]] as const) {
+    for (const m of await prisma.match.findMany({ where: { eventId: evId, bye: false } })) {
+      await prisma.match.update({ where: { id: m.id }, data: { courtId: courtIds[key][(m.slot - 1) % courtIds[key].length] } });
+    }
+  }
+  // The demo official scores the football matches still to be played (including the live one).
+  for (const m of await prisma.match.findMany({ where: { eventId: football.id, bye: false, status: { in: ["SCHEDULED", "LIVE"] } } })) {
+    await prisma.matchOfficial.create({ data: { matchId: m.id, staffId: staff.OFFICIAL, duty: "SCOREKEEPER", assignedById: staff.ADMIN } });
+  }
+
   await sendAnnouncement({ title: "Opening ceremony on 3 Dec, 8:30 am", body: "All approved athletes: report to the Main Ground by 8:15 am with your QR Sports ID.", audience: "ATHLETES", eventId: null, channels: ["SMS"] }, admin, null);
   await sendAnnouncement({ title: "Football: matchday 3 kicks off at 11 am", body: "Captains, submit your starting seven to the desk 30 minutes before kick-off.", audience: "EVENT", eventId: football.id, channels: ["WHATSAPP"] }, admin, null);
   await sendAnnouncement({ title: "Officials briefing", body: "Scoring app walkthrough at 8 am in the Seminar Hall. Bring a charged phone.", audience: "OFFICIALS", eventId: null, channels: [] }, admin, null);
@@ -467,10 +541,16 @@ async function main() {
     await prisma.auditLog.create({ data: { actorType: "STAFF", actorId: staff[s.email], actorName: s.name, actorRole: s.role, action: "LOGIN", summary: "Signed in", createdAt: daysAgo(1) } });
   }
 
+  // Entries, lifecycle and result statuses in the tournament-system format.
+  await upgradeToTms();
+  // A demo team manager for a visiting college (registers squads at /manager).
+  await prisma.staffUser.upsert({ where: { email: "manager@coep.example" }, update: {}, create: { email: "manager@coep.example", name: "Meera Manager (demo, COEP)", role: "TEAM_MANAGER", institution: "COEP Technological University", passwordHash: await bcrypt.hash("Manager@12345", 10) } });
+
   const count = await prisma.student.count();
   console.log(`\n✔ Seeded ${count} student profiles, ${sports.length} sports, ${DEMO_STAFF.length} staff users.`);
   console.log("\nDemo staff logins (fictional):");
   for (const s of DEMO_STAFF) console.log(`  ${s.role.padEnd(9)} ${s.email.padEnd(32)} ${s.password}`);
+  console.log(`  TEAM_MGR  ${"manager@coep.example".padEnd(32)} Manager@12345`);
   console.log(`\nApproved student with QR: Aarav Kulkarni (PRN SS23CS001, mobile ${erp("SS23CS001").phone})`);
 }
 

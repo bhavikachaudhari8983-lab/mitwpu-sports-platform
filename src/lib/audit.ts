@@ -14,6 +14,12 @@ export async function audit(input: {
   entityType?: string;
   entityId?: string;
   details?: Record<string, unknown>;
+  /** Old and new values of what changed, and the reason given (shown in the audit log). */
+  before?: Record<string, unknown>;
+  after?: Record<string, unknown>;
+  reason?: string | null;
+  /** SUCCESS (default) | DENIED | FAILED */
+  outcome?: "SUCCESS" | "DENIED" | "FAILED";
   ip?: string | null;
 }): Promise<void> {
   const a = input.actor;
@@ -29,6 +35,10 @@ export async function audit(input: {
       entityType: input.entityType,
       entityId: input.entityId,
       details: input.details ? JSON.stringify(input.details) : null,
+      before: input.before ? JSON.stringify(input.before) : null,
+      after: input.after ? JSON.stringify(input.after) : null,
+      reason: input.reason ?? null,
+      outcome: input.outcome ?? "SUCCESS",
       ip: input.ip ?? null,
     },
   });

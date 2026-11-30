@@ -1,5 +1,5 @@
 // Sign-in, sign-out and access problems for students and staff.
-import { click, confirmDialog, enterDemoOtp, go, hasText, newPage, path, staffLogin, studentLogin, suite, wait, waitPath, waitText } from "./helpers.mjs";
+import { click, confirmDialog, front, enterDemoOtp, go, hasText, newPage, path, staffLogin, studentLogin, suite, wait, waitPath, waitText } from "./helpers.mjs";
 
 export async function signinSuite(browser) {
   const t = suite("signin");
@@ -76,7 +76,7 @@ export async function signinSuite(browser) {
   await t.step("Student: email sign-in works", s, async () => {
     await go(s, "/status");
     await click(s, "[role=radio]", "Email");
-    await s.type("#login-email", "aarav.kulkarni@students.sportssphere.example");
+    await s.type("#login-email", "aarav.kulkarni@students.mitwpu.example");
     await click(s, "button", "Send code");
     await s.waitForFunction(() => !!document.querySelector("#otp") || !!document.querySelector("#login-email-error"));
     if (await s.$("#login-email-error")) throw new Error(await s.$eval("#login-email-error", (e) => e.textContent));
@@ -92,7 +92,7 @@ export async function signinSuite(browser) {
     await waitText(a, "Enter your email and password");
   });
   await t.step("Staff: wrong password is rejected", a, async () => {
-    await a.type("#email", "official@sportssphere.example");
+    await a.type("#email", "official@mitwpu.example");
     await a.type("#password", "wrong-password");
     await click(a, "form button[type=submit]", "Sign in");
     await waitText(a, "incorrect");
@@ -105,7 +105,7 @@ export async function signinSuite(browser) {
   await t.step("Staff: 5 wrong passwords lock sign-in for that account", a, async () => {
     for (let i = 0; i < 6; i++) {
       await go(a, "/staff/login");
-      await a.type("#email", "nobody@sportssphere.example");
+      await a.type("#email", "nobody@mitwpu.example");
       await a.type("#password", `bad-${i}`);
       await click(a, "form button[type=submit]", "Sign in");
       await a.waitForSelector('[role="alert"], .text-danger-fg, [class*="danger"]');
@@ -123,12 +123,12 @@ export async function signinSuite(browser) {
   await t.step("Staff: demo 'tap to fill' buttons fill the form", a, async () => {
     await go(a, "/staff/login");
     await click(a, "button", "Coach");
-    if ((await a.$eval("#email", (e) => e.value)) !== "coach@sportssphere.example") throw new Error("not filled");
+    if ((await a.$eval("#email", (e) => e.value)) !== "coach@mitwpu.example") throw new Error("not filled");
   });
   await t.step("Staff: protected link → sign in → back to that page", a, async () => {
     await go(a, "/admin/competition");
     await waitPath(a, "/staff/login");
-    await a.type("#email", "admin@sportssphere.example");
+    await a.type("#email", "admin@mitwpu.example");
     await a.type("#password", "Admin@12345");
     await click(a, "form button[type=submit]", "Sign in");
     await waitPath(a, "/admin/competition");
@@ -148,7 +148,7 @@ export async function signinSuite(browser) {
   const o = await newPage(browser);
   await t.step("Staff: official opening an admin link lands somewhere useful", o, async () => {
     await go(o, "/staff/login?callbackUrl=%2Fadmin");
-    await o.type("#email", "official@sportssphere.example");
+    await o.type("#email", "official@mitwpu.example");
     await o.type("#password", "Official@12345");
     await click(o, "form button[type=submit]", "Sign in");
     await o.waitForFunction(() => location.pathname !== "/staff/login");
@@ -178,25 +178,27 @@ export async function signinSuite(browser) {
   await t.step("Deactivated staff can't sign in; reactivated can", a, async () => {
     const ad = await newPage(browser);
     await staffLogin(ad, "admin", "/admin");
-    await go(ad, "/admin/settings#staff");
-    await ad.waitForSelector("#staff");
-    const toggle = async (expect) => {
-      const btn = await ad.evaluateHandle(() => [...document.querySelectorAll("#staff li")].find((li) => li.innerText.includes("medical@sportssphere.example"))?.querySelectorAll("button")[1]);
-      const label = await btn.evaluate((b) => b?.innerText.trim() ?? "");
-      if (label !== expect) throw new Error(`expected “${expect}”, got “${label}”`);
-      await btn.click();
-      await waitText(ad, expect === "Deactivate" ? "Account deactivated" : "Account reactivated");
+    await go(ad, "/admin/users?q=medical%40mitwpu.example");
+    const href = await ad.$eval('a[href^="/admin/users/c"]', (x) => x.getAttribute("href"));
+    await go(ad, href);
+    const setStatus = async (to, label) => {
+      await front(ad);
+      await ad.select("#st-to", to);
+      await ad.type("#st-reason", `E2E: ${label}`);
+      await click(ad, "form button[type=submit]", "Apply");
+      await waitText(ad, "Account status changed");
+      await go(ad, href);
     };
-    await toggle("Deactivate");
+    await setStatus("DEACTIVATED", "deactivate");
     const m = await newPage(browser);
     await go(m, "/staff/login");
-    await m.type("#email", "medical@sportssphere.example");
+    await m.type("#email", "medical@mitwpu.example");
     await m.type("#password", "Medical@12345");
     await click(m, "form button[type=submit]", "Sign in");
-    await waitText(m, "incorrect");
-    await toggle("Reactivate");
+    await waitText(m, "no longer active");
+    await setStatus("ACTIVE", "reactivate");
     await go(m, "/staff/login");
-    await m.type("#email", "medical@sportssphere.example");
+    await m.type("#email", "medical@mitwpu.example");
     await m.type("#password", "Medical@12345");
     await click(m, "form button[type=submit]", "Sign in");
     await waitPath(m, "/medical");

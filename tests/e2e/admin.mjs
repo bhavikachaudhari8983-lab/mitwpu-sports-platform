@@ -221,18 +221,14 @@ export async function adminSuite(browser) {
     await (await (await first()).$("::-p-text(Save)")).click();
     await waitText(a, "Event limits saved");
   });
-  await t.step("Settings: add staff user, reset a password", a, async () => {
-    await a.type("#st-name", "Test Official");
-    await a.type("#st-email", `test.official.${Date.now()}@sportssphere.example`);
-    await a.select("#st-role", "OFFICIAL");
-    await a.type("#st-password", "Official@99999");
-    await click(a, "button", "Create account");
+  await t.step("Users: invite a staff member and get a one-time link", a, async () => {
+    await go(a, "/admin/users");
+    await a.type("#inv-name", "Test Official");
+    await a.type("#inv-email", `test.official.${Date.now()}@mitwpu.example`);
+    await a.select("#inv-role", "OFFICIAL");
+    await click(a, "button", "Create invitation");
+    await a.waitForSelector("[data-testid=one-time-link]");
     await waitText(a, "Test Official");
-    await (await a.$$("button::-p-text(Reset password)"))[0].click();
-    await a.waitForSelector("#reset-pw");
-    await confirmDialog(a);
-    await a.waitForSelector("#reset-pw[aria-invalid=true]").catch(async () => waitText(a, "10+ characters"));
-    await click(a, "dialog[open] button", "Cancel");
   });
 
   // ---------- Layout ----------
@@ -257,7 +253,7 @@ export async function adminSuite(browser) {
     await m.waitForSelector("#staff-drawer");
     await click(m, "#staff-drawer a", "Competition");
     await waitPath(m, "/admin/competition");
-    if (await m.$("#staff-drawer")) throw new Error("drawer stayed open after navigating");
+    await m.waitForFunction(() => !document.querySelector("#staff-drawer"), { timeout: 5000 }).catch(() => { throw new Error("drawer stayed open after navigating"); });
   });
   for (const p of ["/admin", "/admin/students", "/admin/settings", "/desk", "/admin/audit"]) {
     await t.step(`[phone] ${p} fits without sideways scroll`, m, async () => {

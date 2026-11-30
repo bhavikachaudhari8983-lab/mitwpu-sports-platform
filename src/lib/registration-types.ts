@@ -24,7 +24,7 @@ export type CatalogSport = {
   name: string;
   isWeightCategory: boolean;
   positions: string[];
-  events: Array<{ id: string; name: string; gender: string; eventDate: string | null; venue: string | null; ageLimit: { name: string; maxAge: number | null } | null }>;
+  events: Array<{ id: string; name: string; gender: string; eventDate: string | null; venue: string | null; ageLimit: { name: string; maxAge: number | null } | null; tournament: string | null; closedReason: string | null }>;
   weightCategories: Array<{ id: string; name: string; gender: string; minKg: number | null; maxKg: number | null }>;
 };
 
@@ -46,6 +46,7 @@ export type RegistrationDraft = {
     passportNumber: string | null;
     nationality: string | null;
     passportExpiry: string | null;
+    identityDocType: string | null;
   };
   personal: {
     mobile: string | null;
@@ -63,6 +64,8 @@ export type RegistrationDraft = {
     course: string | null;
     year: number | null;
     apaarId: string | null;
+    aiuStudentId: string | null;
+    nsrsId: string | null;
     collegeOfficeEmail: string | null;
     prnLocked: boolean;
     universityLocked: boolean;

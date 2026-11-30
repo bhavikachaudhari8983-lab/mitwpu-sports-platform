@@ -1,16 +1,14 @@
 import { z } from "zod";
-import bcrypt from "bcryptjs";
 import { route, ok, parseJson, clientIp, ApiError } from "@/lib/api";
 import { requireStaffApi, staffActor } from "@/lib/rbac";
 import { prisma } from "@/lib/prisma";
 import { audit } from "@/lib/audit";
 import { saveSettings, getSettings } from "@/lib/settings";
 import { deleteStudentData } from "@/lib/data-deletion";
-import { isoDate, email } from "@/lib/validation/common";
-import { EVENT_GENDERS, STAFF_ROLES } from "@/lib/constants";
+import { isoDate } from "@/lib/validation/common";
+import { EVENT_GENDERS } from "@/lib/constants";
 import { slugify } from "@/lib/utils";
 
-const password = z.string().min(10, "At least 10 characters").max(100).regex(/[A-Z]/, "Include an uppercase letter").regex(/[a-z]/, "Include a lowercase letter").regex(/\d/, "Include a number");
 const name = z.string().trim().min(2, "Too short").max(80);
 const kg = z.coerce.number().positive().max(250);
 
@@ -30,8 +28,6 @@ const schema = z.union([
   }).refine((v) => v.minEntries == null || v.maxEntries == null || v.minEntries <= v.maxEntries, { message: "Must be at least the minimum", path: ["maxEntries"] }),
   z.object({ op: z.literal("weight-add"), sportId: z.string(), gender: z.enum(["MALE", "FEMALE"]), name: z.string().trim().min(2).max(20), minKg: kg.nullable().optional(), maxKg: kg.nullable().optional() }),
   z.object({ op: z.literal("weight-delete"), id: z.string() }),
-  z.object({ op: z.literal("staff-add"), name, email, role: z.enum(STAFF_ROLES), password, sportId: z.string().optional() }),
-  z.object({ op: z.literal("staff-update"), id: z.string(), active: z.boolean().optional(), password: password.optional() }),
   z.object({ op: z.literal("campus-add"), name, code: z.string().trim().min(2, "2–6 letters").max(6, "2–6 letters").regex(/^[A-Za-z0-9]+$/, "Letters and numbers only") }),
   z.object({ op: z.literal("campus-toggle"), id: z.string(), active: z.boolean() }),
   z.object({ op: z.literal("school-add"), campusId: z.string().min(1, "Choose a campus"), name, code: z.string().trim().min(2, "2–6 letters").max(6, "2–6 letters").regex(/^[A-Za-z0-9]+$/, "Letters and numbers only") }),
@@ -126,22 +122,6 @@ export const POST = route(async (req) => {
     case "school-toggle": {
       const s = await prisma.school.update({ where: { id: input.id }, data: { active: input.active } });
       await log(`School ${s.name} ${input.active ? "activated" : "set to inactive"}`);
-      break;
-    }
-    case "staff-add": {
-      if (await prisma.staffUser.findUnique({ where: { email: input.email } })) throw new ApiError(409, "This email already has an account.", { email: "Already in use" });
-      if (input.role === "COACH" && !input.sportId) throw new ApiError(400, "Choose the coach's sport.", { sportId: "Required for coaches" });
-      await prisma.staffUser.create({ data: { name: input.name, email: input.email, role: input.role, sportId: input.role === "COACH" ? input.sportId : null, passwordHash: await bcrypt.hash(input.password, 12) } });
-      await log(`Staff account created: ${input.email} (${input.role})`, "STAFF_CHANGED");
-      break;
-    }
-    case "staff-update": {
-      if (input.id === staff.id && input.active === false) throw new ApiError(400, "You can't deactivate your own account.");
-      const u = await prisma.staffUser.update({
-        where: { id: input.id },
-        data: { ...(input.active !== undefined ? { active: input.active } : {}), ...(input.password ? { passwordHash: await bcrypt.hash(input.password, 12) } : {}) },
-      });
-      await log(`Staff ${u.email}: ${input.active !== undefined ? (input.active ? "reactivated" : "deactivated") : ""}${input.password ? " password reset" : ""}`, "STAFF_CHANGED");
       break;
     }
     case "deletion-complete": {

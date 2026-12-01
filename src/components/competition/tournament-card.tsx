@@ -44,8 +44,8 @@ export function TournamentCard({ t }: { t: OpenTournament }) {
             "No closing date set"
           )}
         </p>
-        <ButtonLink href="/register" size="sm">
-          Register
+        <ButtonLink href={`/tournaments/${t.slug}`} size="sm">
+          Details &amp; registration
         </ButtonLink>
       </div>
     </article>

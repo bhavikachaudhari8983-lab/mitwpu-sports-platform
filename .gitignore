@@ -31,3 +31,4 @@ uploads-e2e/
 # local test databases
 /*.db
 /*.db-journal
+uploads-demo/

@@ -1,3 +1,5 @@
+import { isPublicDemonstration } from "@/lib/env";
+import { ExploreTeaser } from "@/components/portal/explore-teaser";
 import { athleteSignInAvailable } from "@/lib/athlete-access";
 import Link from "next/link";
 import {
@@ -202,12 +204,13 @@ export default async function HomePage() {
               <FeaturedLive m={home.live[0]} />
             ) : (
               <div className="rounded-full bg-white p-2 shadow-[0_0_0_8px_rgb(246_198_66/0.15),0_30px_80px_-20px_rgb(0_0_0/0.6)]">
-                <LogoMark size={296} priority tone="white" alt="MIT-WPU, MIT World Peace University" className="h-auto w-32 sm:w-56 lg:w-72" />
+                <LogoMark size={296} priority tone="color" alt="MIT-WPU, MIT World Peace University" className="h-auto w-32 sm:w-56 lg:w-72" />
               </div>
             )}
           </div>
         </div>
       </section>
+      {isPublicDemonstration() && <ExploreTeaser />}
 
       {nothingYet && (
         <section className="mx-auto max-w-7xl px-4 pt-14 sm:px-6">
@@ -285,8 +288,14 @@ export default async function HomePage() {
       <section aria-labelledby="how-heading" className="border-y border-border bg-surface">
         <div className="mx-auto max-w-7xl px-4 py-16 sm:px-6">
           <h2 id="how-heading" className="display text-[clamp(1.75rem,4vw,2.5rem)] text-fg">
-            How registration works
+            {isPublicDemonstration() ? "How athlete registration works" : "How registration works"}
           </h2>
+          {isPublicDemonstration() && (
+            <p className="mt-3 max-w-3xl text-muted">
+              Athlete sign-in needs an SMS or email service that isn&apos;t connected on this demonstration site, so athletes can&apos;t register here yet.{" "}
+              <Link href="/explore/registration" className="font-semibold text-primary underline-offset-4 hover:underline">Walk through the process step by step</Link> to see what each screen asks and checks.
+            </p>
+          )}
           <ol className="mt-8 grid gap-6 md:grid-cols-2 lg:grid-cols-4">
             {STEPS.map((s, i) => (
               <li key={s.title} className="relative rounded-xl border border-border bg-bg p-5">
@@ -373,6 +382,9 @@ export default async function HomePage() {
               Contact the sports office
             </h2>
             <p className="mt-2 text-muted">For flagged registrations, DOB corrections or college confirmations, bring your original documents.</p>
+            {isPublicDemonstration() ? (
+              <p className="mt-6 rounded-xl border border-border bg-surface p-4 text-muted">This is a demonstration site: no office or helpline is staffed. On the university&apos;s own deployment, the sports office&apos;s address, email, phone and opening hours appear here.</p>
+            ) : (
             <ul className="mt-6 space-y-3">
               <li>
                 <a href={`mailto:${CONTACT_EMAIL}`} className="inline-flex min-h-11 items-center gap-3 font-medium hover:underline">
@@ -392,6 +404,7 @@ export default async function HomePage() {
                 </span>
               </li>
             </ul>
+            )}
           </div>
           <Card className="self-start border-l-4 border-l-accent bg-tint">
             <CardBody className="space-y-3">

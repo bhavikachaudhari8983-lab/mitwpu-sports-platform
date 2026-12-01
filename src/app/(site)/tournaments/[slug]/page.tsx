@@ -31,13 +31,22 @@ const Section = ({ title, children, action }: { title: string; children: React.R
 export default async function TournamentOverview({ params, searchParams }: P) {
   const ctx = await loadPortal((await params).slug, await searchParams);
   const { t, cfg } = ctx;
-  const [reg, notice, live, upcoming, results, announcements, venues, published, events, governing] = await Promise.all([
+  const [reg, notice, live, upcoming, results, announcements, venues, published, events, governing, glance] = await Promise.all([
     registrationAction(t), lifecycleNotice(t.id, ctx.stage),
     publicMatches(t.id, { status: "live" }), publicMatches(t.id, { status: "upcoming" }), publicMatches(t.id, { status: "results" }),
     publicAnnouncements(t.id, 3), publicVenues(t.id), latestPublished(t.id),
     prisma.event.findMany({ where: { tournamentId: t.id, active: true }, include: { sport: true, ageCategory: true }, orderBy: [{ sport: { name: "asc" } }, { name: "asc" }] }),
     prisma.tournamentGoverningBody.findMany({ where: { tournamentId: t.id }, include: { governingBody: { select: { name: true, shortName: true } } } }),
+    // "At a glance": counts only (no names), from approved entries and published fixtures.
+    Promise.all([
+      prisma.team.count({ where: { tournamentId: t.id, status: "APPROVED" } }),
+      prisma.registration.count({ where: { event: { tournamentId: t.id, sport: { isTeam: false } }, status: "APPROVED" } }),
+      prisma.match.count({ where: { event: { tournamentId: t.id }, publishedAt: { not: null }, bye: false, status: { in: ["COMPLETED", "WALKOVER"] } } }),
+      prisma.match.count({ where: { event: { tournamentId: t.id }, publishedAt: { not: null }, bye: false, status: { in: ["SCHEDULED", "LIVE", "POSTPONED"] } } }),
+      prisma.placing.count({ where: { event: { tournamentId: t.id, resultsFinal: true }, position: { lte: 3 } } }),
+    ]),
   ]);
+  const [teamCount, athleteCount, played, toPlay, medals] = glance;
   // Rules, eligibility and rulebooks come only from the PUBLISHED settings version (never from unpublished drafts).
   const conf = published ? (JSON.parse(published.snapshot) as ConfigSnapshot) : null;
   const rules = (conf?.rules ?? []).filter((r) => r.published);
@@ -61,6 +70,16 @@ export default async function TournamentOverview({ params, searchParams }: P) {
         <div className="space-y-8 lg:col-span-2">
           {notice && <Alert tone={notice.kind === "CANCELLED" ? "danger" : "warning"} title={notice.kind === "CANCELLED" ? "Cancelled" : notice.kind === "POSTPONED" ? "Postponed" : "Paused"}>{notice.text}</Alert>}
           {t.description && <p className="whitespace-pre-line text-lg leading-relaxed">{t.description}</p>}
+          <dl aria-label="At a glance" className="grid grid-cols-2 gap-px overflow-hidden rounded-2xl border border-border bg-border sm:grid-cols-4">
+            {[
+              { k: "Sports · events", v: `${new Set(events.map((e) => e.sport.name)).size} · ${events.length}` },
+              { k: "Teams · athletes", v: `${teamCount} · ${athleteCount}`, hint: "approved entries" },
+              { k: "Matches played", v: played + toPlay ? `${played} of ${played + toPlay}` : "—", hint: "published fixtures" },
+              { k: "Medals awarded", v: String(medals) },
+            ].map((x) => (
+              <div key={x.k} className="bg-surface p-4"><dt className="text-small text-muted">{x.k}</dt><dd className="mt-1 font-mono text-2xl font-bold tabular-nums">{x.v}</dd>{x.hint && <dd className="text-xs text-muted">{x.hint}</dd>}</div>
+            ))}
+          </dl>
 
           <div className={`rounded-2xl border p-5 ${reg.open ? "border-success/50 bg-success-bg" : "border-border bg-surface-2"}`}>
             <p className="font-semibold">{reg.open ? "Registration is open" : "Registration"}</p>
@@ -109,8 +128,8 @@ export default async function TournamentOverview({ params, searchParams }: P) {
           <div className="space-y-2 rounded-2xl border border-border p-5">
             <p className="flex items-center gap-2 font-semibold"><Trophy className="size-4" aria-hidden /> Events</p>
             {events.length === 0 ? <p className="text-small text-muted">Events will be announced.</p> : <div className="space-y-3 text-small">{[...Map.groupBy(events, (e) => e.sport.name).entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([sport, evs]) => (
-              <div key={sport}><p className="font-semibold">{sport} <span className="font-normal text-muted">· {evs.length} event{evs.length === 1 ? "" : "s"}</span></p>
-                <ul className="mt-1 space-y-1 border-l border-border pl-3">{evs.map((e) => <li key={e.id}>{e.name} <span className="text-muted">({e.gender.toLowerCase()}{e.ageCategory ? `, ${e.ageCategory.name}` : ""}{e.format ? `, ${FORMAT_LABEL[e.format as Format]?.split(" (")[0] ?? e.format}` : ""})</span></li>)}</ul></div>
+              <details key={sport} className="group [&[open]>summary]:mb-1"><summary className="cursor-pointer list-none font-semibold [&::-webkit-details-marker]:hidden"><span className="mr-1 inline-block text-muted transition-transform group-open:rotate-90" aria-hidden>›</span>{sport} <span className="font-normal text-muted">· {evs.length} event{evs.length === 1 ? "" : "s"}</span></summary>
+                <ul className="mt-1 space-y-1 border-l border-border pl-3">{evs.map((e) => <li key={e.id}>{e.name} <span className="text-muted">({e.gender.toLowerCase()}{e.ageCategory ? `, ${e.ageCategory.name}` : ""}{e.format ? `, ${FORMAT_LABEL[e.format as Format]?.split(" (")[0] ?? e.format}` : ""})</span></li>)}</ul></details>
             ))}</div>}
           </div>
           {(venues.length > 0 || t.venueText) && (

@@ -13,7 +13,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { BASE, STAFF, enterDemoOtp, launch, newPage, wait } from "../e2e/helpers.mjs";
 
 const db = new PrismaClient({ datasources: { db: { url: process.env.E2E_DATABASE_URL ?? "file:./e2e.db" } } });
-const PUB = "mitwpu-inter-university-games-2026";
+const PUB = process.env.PUB_SLUG ?? "mitwpu-inter-university-games-2026";
 const MAX_PAGES = Number(process.env.MAX_PAGES ?? 140);
 const PER_PATTERN = 2;
 
@@ -41,7 +41,7 @@ const ROLES = {
   organiser: { login: STAFF.official, start: ["/desk"] },
   medical: { login: STAFF.medical, start: ["/medical"] },
   coach: { login: STAFF.coach, start: ["/coach"] },
-  manager: { login: ["manager@coep.example", "Manager@12345"], start: ["/manager"] },
+  manager: { login: [process.env.MANAGER_EMAIL ?? "manager@coep.example", "Manager@12345"], start: ["/manager"] },
   representative: { login: ["rep-audit@mitwpu.example", "Rep@12345"], start: ["/portal"] },
   student: { login: "STUDENT", start: ["/status"] },
 };

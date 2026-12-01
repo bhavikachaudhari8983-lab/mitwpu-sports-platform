@@ -271,7 +271,7 @@ export async function publicMatches(tournamentId: string, f: MatchFilters = {}) 
       homeTeamId: m.homeTeamId, awayTeamId: m.awayTeamId, homeInst: inst("HOME"), awayInst: inst("AWAY"),
       scheduledAt: m.scheduledAt, venueId: m.court?.venueId ?? null, venue: m.court ? m.court.venue.name : m.venue, court: m.court?.name ?? null,
       opStatus: m.opStatus, status: publicMatchStatus(m.opStatus), live: ["IN_PROGRESS", "PERIOD_BREAK", "PAUSED"].includes(m.opStatus), statusReason: ["POSTPONED", "CANCELLED", "SUSPENDED"].includes(m.opStatus) || m.status === "POSTPONED" ? m.statusReason : null,
-      score: sv.show ? `${m.homeScore}–${m.awayScore}` : null, tiebreak: sv.show && m.homeTiebreak != null ? `${m.homeTiebreak}–${m.awayTiebreak}` : null, provisional: sv.provisional, underReview: ["DISPUTED", "UNDER_REVIEW"].includes(m.resultStatus),
+      score: sv.show ? `${m.homeScore}–${m.awayScore}` : null, homeScore: sv.show ? m.homeScore : null, awayScore: sv.show ? m.awayScore : null, tiebreak: sv.show && m.homeTiebreak != null ? `${m.homeTiebreak}–${m.awayTiebreak}` : null, provisional: sv.provisional, underReview: ["DISPUTED", "UNDER_REVIEW"].includes(m.resultStatus),
       winner: sv.show && !sv.provisional ? m.winner : null,
       changed: changedAfterPublish ? { kind: change!.kind, at: change!.createdAt, reason: change!.reason } : null,
     };

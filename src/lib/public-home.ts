@@ -25,6 +25,7 @@ export type PublicMatch = {
 };
 export type OpenTournament = {
   id: string;
+  slug: string;
   name: string;
   season: string;
   startDate: string | null;
@@ -79,7 +80,7 @@ export async function getHomeData() {
   const open: OpenTournament[] = tournaments
     .filter((t) => t.events.length > 0 && !registrationWindowProblem(t, now))
     .map((t) => ({
-      id: t.id, name: t.name, season: t.season, startDate: t.startDate, endDate: t.endDate,
+      id: t.id, slug: t.slug, name: t.name, season: t.season, startDate: t.startDate, endDate: t.endDate,
       closesAt: t.registrationClosesAt?.toISOString() ?? null,
       sports: [...new Set(t.events.map((e) => e.sport.name))].sort(),
       events: t.events.length,

@@ -16,20 +16,25 @@ export function SiteFooter() {
             The {APP_NAME} runs university sport at MIT World Peace University, Pune: trials, teams, inter-university games and the
             registration and results platform.
           </p>
-          <p className="mt-2 text-small text-stage-muted">Student events are organised with Sports Sphere, the university&apos;s student sports club.</p>
         </div>
         <div className="text-small">
           <p className="eyebrow text-volt">Contact</p>
-          <p>
-            <a className={link} href={`mailto:${CONTACT_EMAIL}`}>
-              {CONTACT_EMAIL}
-            </a>
-          </p>
-          <p>
-            <a className={link} href={`tel:${CONTACT_PHONE.replace(/\s/g, "")}`}>
-              {CONTACT_PHONE}
-            </a>
-          </p>
+          {isPublicDemonstration() ? (
+            <p className="mt-2 text-stage-muted">This is a demonstration site: no helpline is staffed. Contact details of the sports office appear here on the university&apos;s own deployment.</p>
+          ) : (
+            <>
+              <p>
+                <a className={link} href={`mailto:${CONTACT_EMAIL}`}>
+                  {CONTACT_EMAIL}
+                </a>
+              </p>
+              <p>
+                <a className={link} href={`tel:${CONTACT_PHONE.replace(/\s/g, "")}`}>
+                  {CONTACT_PHONE}
+                </a>
+              </p>
+            </>
+          )}
         </div>
         <nav aria-label="Footer" className="text-small">
           <p className="eyebrow text-volt">Quick links</p>
@@ -40,9 +45,15 @@ export function SiteFooter() {
               </Link>
             </li>
             <li>
-              <Link className={link} href="/status">
-                Check registration status
-              </Link>
+              {isPublicDemonstration() ? (
+                <Link className={link} href="/explore">
+                  Explore the platform
+                </Link>
+              ) : (
+                <Link className={link} href="/status">
+                  Check registration status
+                </Link>
+              )}
             </li>
             <li>
               <Link className={link} href="/staff/login">

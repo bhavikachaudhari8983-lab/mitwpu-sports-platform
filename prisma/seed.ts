@@ -25,6 +25,16 @@ import { sendAnnouncement } from "../src/lib/announcements";
 
 const prisma = new PrismaClient();
 
+// SEED_PROFILE=demonstration: the hosted teacher demonstration (synthetic data with realistic names and a timeline
+// dated from the day it runs; see prisma/demonstration.ts). The default profile is the one the tests rely on.
+const DEMONSTRATION = process.env.SEED_PROFILE === "demonstration";
+const STAFF_NAME: Record<string, string> = {
+  "Asha Admin (demo)": "Dr. Asha Deshpande", "Ravi Admin (demo)": "Ravi Kulkarni", "Omar Official (demo)": "Omkar Patil",
+  "Dr. Mira Medical (demo)": "Dr. Mira Joshi", "Coach Kiran (demo, Football)": "Kiran Shinde",
+};
+/** A staff display name for the active profile. */
+const SN = (name: string) => (DEMONSTRATION ? STAFF_NAME[name] ?? name.replace(/ \(demo[^)]*\)/, "") : name);
+
 export const DEMO_STAFF = [
   { email: "admin@mitwpu.example", name: "Asha Admin (demo)", role: "SUPER_ADMIN", password: "Admin@12345" },
   // Second admin: DOB corrections need two different admins (maker–checker).
@@ -155,7 +165,7 @@ async function main() {
   for (const [key, value] of Object.entries(DEFAULT_SETTINGS)) await prisma.setting.create({ data: { key, value: String(value) } });
 
   // Campus → schools. Codes match what the (mock) ERP returns for each course.
-  const campus = await prisma.campus.create({ data: { name: "Main Campus (fictional)", code: "MAIN" } });
+  const campus = await prisma.campus.create({ data: { name: DEMONSTRATION ? "Kothrud Campus" : "Main Campus (fictional)", code: "MAIN" } });
   const SCHOOLS: Array<[string, string]> = [
     ["ENG", "School of Engineering"], ["CSE", "School of Computer Science"], ["MGT", "School of Management"], ["DES", "School of Design"],
     ["LAW", "School of Law"], ["LA", "School of Liberal Arts"], ["PHA", "School of Pharmacy"], ["SCI", "School of Science"],
@@ -232,7 +242,7 @@ async function main() {
     const u = await prisma.staffUser.create({
       data: {
         email: s.email,
-        name: s.name,
+        name: SN(s.name),
         role: s.role,
         passwordHash: await bcrypt.hash(s.password, 10),
         sportId: "sport" in s ? sportByName(s.sport).id : null,
@@ -355,10 +365,10 @@ async function main() {
     }
     await prisma.auditLog.create({ data: { actorType: "STUDENT", actorId: student.id, actorName: acct.name, actorRole: "STUDENT", action: "IDENTITY_VERIFIED", studentId: student.id, summary: "Identity verified via DigiLocker (mock)", createdAt: at } });
     if (!isDraft) await prisma.auditLog.create({ data: { actorType: "STUDENT", actorId: student.id, actorName: acct.name, actorRole: "STUDENT", action: "REGISTRATION_SUBMITTED", studentId: student.id, summary: `Registration submitted → ${o.status === "FLAGGED" ? "FLAGGED" : "PENDING"}`, createdAt: submittedAt ?? undefined } });
-    if (o.measurement) await prisma.auditLog.create({ data: { actorType: "STAFF", actorId: staff.OFFICIAL, actorName: "Omar Official (demo)", actorRole: "OFFICIAL", action: "MEASUREMENT_RECORDED", studentId: student.id, summary: `Height ${o.measurement.h} cm, weight ${o.measurement.w} kg recorded`, createdAt: daysAgo(o.submittedDaysAgo - 1) } });
+    if (o.measurement) await prisma.auditLog.create({ data: { actorType: "STAFF", actorId: staff.OFFICIAL, actorName: SN("Omar Official (demo)"), actorRole: "OFFICIAL", action: "MEASUREMENT_RECORDED", studentId: student.id, summary: `Height ${o.measurement.h} cm, weight ${o.measurement.w} kg recorded`, createdAt: daysAgo(o.submittedDaysAgo - 1) } });
     if (o.approved) {
-      await prisma.auditLog.create({ data: { actorType: "STAFF", actorId: staff.ADMIN, actorName: "Asha Admin (demo)", actorRole: "ADMIN", action: "STATUS_CHANGED", studentId: student.id, summary: "Status VERIFIED → APPROVED", createdAt: daysAgo(Math.max(0, o.submittedDaysAgo - 2)) } });
-      await prisma.auditLog.create({ data: { actorType: "STAFF", actorId: staff.ADMIN, actorName: "Asha Admin (demo)", actorRole: "ADMIN", action: "QR_ISSUED", studentId: student.id, summary: `QR Sports ID ${sportsId} issued`, createdAt: daysAgo(Math.max(0, o.submittedDaysAgo - 2)) } });
+      await prisma.auditLog.create({ data: { actorType: "STAFF", actorId: staff.ADMIN, actorName: SN("Asha Admin (demo)"), actorRole: "ADMIN", action: "STATUS_CHANGED", studentId: student.id, summary: "Status VERIFIED → APPROVED", createdAt: daysAgo(Math.max(0, o.submittedDaysAgo - 2)) } });
+      await prisma.auditLog.create({ data: { actorType: "STAFF", actorId: staff.ADMIN, actorName: SN("Asha Admin (demo)"), actorRole: "ADMIN", action: "QR_ISSUED", studentId: student.id, summary: `QR Sports ID ${sportsId} issued`, createdAt: daysAgo(Math.max(0, o.submittedDaysAgo - 2)) } });
     }
     return student;
   }
@@ -404,7 +414,7 @@ async function main() {
   const ritika = await seedIndian({ aadhaar: "000020000004", status: "APPROVED", approved: true, college: { id: trustedCollege.id, officeEmail: trustedCollege.officeEmail! }, regs: [{ eventId: eventOf("Judo", "FEMALE").id, weightCategoryId: weightCat("Judo", "FEMALE", "−57 kg").id }], measurement: { h: 160, w: 56.3 }, submittedDaysAgo: 9 });
   const judoW = eventOf("Judo", "FEMALE");
   await prisma.weighIn.create({ data: { studentId: ritika.id, eventId: judoW.id, weightKg: 56.6, withinCategory: true, categoryName: "−57 kg", recordedById: staff.OFFICIAL, createdAt: daysAgo(1) } });
-  await prisma.auditLog.create({ data: { actorType: "STAFF", actorId: staff.OFFICIAL, actorName: "Omar Official (demo)", actorRole: "OFFICIAL", action: "WEIGH_IN_RECORDED", studentId: ritika.id, summary: "Weigh-in 56.6 kg for Judo — Women (−57 kg): within category", createdAt: daysAgo(1) } });
+  await prisma.auditLog.create({ data: { actorType: "STAFF", actorId: staff.OFFICIAL, actorName: SN("Omar Official (demo)"), actorRole: "OFFICIAL", action: "WEIGH_IN_RECORDED", studentId: ritika.id, summary: "Weigh-in 56.6 kg for Judo — Women (−57 kg): within category", createdAt: daysAgo(1) } });
 
   // 6. International (ours) awaiting passport desk check
   const pp = DEMO_PASSPORTS[0];
@@ -443,12 +453,12 @@ async function main() {
   const fix = await prisma.dobCorrection.create({
     data: { studentId: rohan.id, fromDob: "2001-05-14", toDob: rohanErp.dob, reason: "Original birth certificate and Class 10 marksheet checked at the sports office; DigiLocker record has a known data-entry error (fictional).", requestedById: staff.ADMIN, requestedByName: "Asha Admin (demo)", createdAt: daysAgo(1) },
   });
-  await prisma.auditLog.create({ data: { actorType: "STAFF", actorId: staff.ADMIN, actorName: "Asha Admin (demo)", actorRole: "ADMIN", action: "DOB_CHANGE_REQUESTED", studentId: rohan.id, entityType: "DobCorrection", entityId: fix.id, summary: `DOB correction proposed 2001-05-14 → ${rohanErp.dob}, awaiting a second admin.`, createdAt: daysAgo(1) } });
+  await prisma.auditLog.create({ data: { actorType: "STAFF", actorId: staff.ADMIN, actorName: SN("Asha Admin (demo)"), actorRole: "ADMIN", action: "DOB_CHANGE_REQUESTED", studentId: rohan.id, entityType: "DobCorrection", entityId: fix.id, summary: `DOB correction proposed 2001-05-14 → ${rohanErp.dob}, awaiting a second admin.`, createdAt: daysAgo(1) } });
   // b) Age concern raised by the football coach about an approved player.
   const concern = await prisma.ageConcern.create({
     data: { studentId: goalie.id, reason: "Same goalkeeper played in the senior district league five seasons ago; looks older than the registered age (fictional).", raisedById: staff.COACH, raisedByName: "Coach Kiran (demo, Football)", raisedByRole: "COACH", createdAt: daysAgo(1) },
   });
-  await prisma.auditLog.create({ data: { actorType: "STAFF", actorId: staff.COACH, actorName: "Coach Kiran (demo, Football)", actorRole: "COACH", action: "AGE_CONCERN_RAISED", studentId: goalie.id, entityType: "AgeConcern", entityId: concern.id, summary: "Age concern raised by Coach Kiran (coach)", createdAt: daysAgo(1) } });
+  await prisma.auditLog.create({ data: { actorType: "STAFF", actorId: staff.COACH, actorName: SN("Coach Kiran (demo, Football)"), actorRole: "COACH", action: "AGE_CONCERN_RAISED", studentId: goalie.id, entityType: "AgeConcern", entityId: concern.id, summary: "Age concern raised by Coach Kiran (coach)", createdAt: daysAgo(1) } });
   // c) Student asking to swap an event.
   const swap = await prisma.eventChangeRequest.create({
     data: { studentId: shuttler.id, fromEventId: eventOf("Badminton", "MIXED").id, toEventId: eventOf("Table Tennis", "FEMALE").id, reason: "My mixed doubles partner withdrew (fictional).", createdAt: daysAgo(0.5) },
@@ -475,7 +485,7 @@ async function main() {
     const sc = schoolsByCode.get(schoolCode);
     const st = await prisma.student.create({
       data: {
-        status: "APPROVED", studentType: "OUR_INDIAN", isOurUniversity: true, fullName: `${name} (demo)`, dob, dobSource: "DIGILOCKER", dobLocked: true, gender,
+        status: "APPROVED", studentType: "OUR_INDIAN", isOurUniversity: true, fullName: DEMONSTRATION ? name : `${name} (demo)`, dob, dobSource: "DIGILOCKER", dobLocked: true, gender,
         identityKey: `demo-${i}`, aadhaarLast4: String(1000 + i), mobile: `+9170000${String(40000 + i)}`, mobileVerified: true,
         universityName: UNIVERSITY_NAME, schoolId: sc?.id ?? null, prn: `SSDEMO${String(i).padStart(3, "0")}`, course: sc?.name ?? null, year: 1 + (i % 4),
         playingPosition: position ?? null, declarationAccepted: true, privacyAccepted: true, wizardStep: 6,
@@ -485,8 +495,8 @@ async function main() {
     for (const eventId of eventIds) await prisma.registration.create({ data: { studentId: st.id, eventId, status: "SUBMITTED" } });
     return st;
   };
-  const admin = { type: "STAFF" as const, id: staff.ADMIN, name: "Asha Admin (demo)", role: "SUPER_ADMIN" as const };
-  const official = { type: "STAFF" as const, id: staff.OFFICIAL, name: "Omar Official (demo)", role: "OFFICIAL" as const };
+  const admin = { type: "STAFF" as const, id: staff.ADMIN, name: SN("Asha Admin (demo)"), role: "SUPER_ADMIN" as const };
+  const official = { type: "STAFF" as const, id: staff.OFFICIAL, name: SN("Omar Official (demo)"), role: "OFFICIAL" as const };
   // Part 8: a draw is made (seed recorded), approved and published; then each round gets a time on the event day
   // (one slot per round, as before draws existed). Courts are assigned further down.
   const publishSeedDraw = async (eventId: string) => {
@@ -518,6 +528,8 @@ async function main() {
   const scores: Array<[number, number]> = [[2, 1], [0, 0], [3, 2], [1, 1]];
   for (let k = 0; k < 4; k++) await recordResult(fm[k].id, { homeScore: scores[k][0], awayScore: scores[k][1] }, official, null);
   // A live match scored from a (demo) phone: goal, goal, goal as sport events, synced like a real device.
+  // (Not in the demonstration profile: there, matchday 3 is left to be started and scored live during the demo.)
+  if (!DEMONSTRATION) {
   // Part 9: it goes through check-in and readiness first (the demo organiser marks it ready).
   {
     const { moveOp, startMatch } = await import("../src/lib/match-ops");
@@ -531,6 +543,7 @@ async function main() {
     { id: "seed-ev-0002", seq: 2, kind: "SCORE", side: "AWAY", value: 1, at: new Date(t0 - 300000).toISOString() },
     { id: "seed-ev-0003", seq: 3, kind: "SCORE", side: "HOME", value: 1, at: new Date(t0).toISOString() },
   ], official);
+  }
 
   // b) Badminton women's singles: knockout, finished, certificates issued.
   const badminton = eventOf("Badminton", "FEMALE", "Singles");
@@ -563,7 +576,7 @@ async function main() {
 
   // d) Announcements
   // Venues & courts (fictional). Matches of the same round go on different courts, so nothing clashes.
-  const ground = await prisma.venue.create({ data: { name: "Main Campus Sports Complex (demo)", address: "Main Campus (fictional)" } });
+  const ground = await prisma.venue.create({ data: DEMONSTRATION ? { name: "University Sports Complex", address: "MIT World Peace University, Kothrud, Pune 411038" } : { name: "Main Campus Sports Complex (demo)", address: "Main Campus (fictional)" } });
   const courtIds: Record<string, string[]> = {
     football: [(await prisma.court.create({ data: { venueId: ground.id, name: "Football Ground A" } })).id, (await prisma.court.create({ data: { venueId: ground.id, name: "Football Ground B" } })).id],
     badminton: [(await prisma.court.create({ data: { venueId: ground.id, name: "Badminton Court 1" } })).id, (await prisma.court.create({ data: { venueId: ground.id, name: "Badminton Court 2" } })).id],
@@ -595,7 +608,12 @@ async function main() {
   // Entries, lifecycle and result statuses in the tournament-system format.
   await upgradeToTms();
   // A demo team manager for a visiting college (registers squads at /manager).
-  await prisma.staffUser.upsert({ where: { email: "manager@coep.example" }, update: {}, create: { email: "manager@coep.example", name: "Meera Manager (demo, COEP)", role: "TEAM_MANAGER", institution: "COEP Technological University", passwordHash: await bcrypt.hash("Manager@12345", 10) } });
+  if (!DEMONSTRATION) await prisma.staffUser.upsert({ where: { email: "manager@coep.example" }, update: {}, create: { email: "manager@coep.example", name: "Meera Manager (demo, COEP)", role: "TEAM_MANAGER", institution: "COEP Technological University", passwordHash: await bcrypt.hash("Manager@12345", 10) } });
+  // Teacher demonstration: one coherent, dated story on top of the synthetic data (prisma/demonstration.ts).
+  if (DEMONSTRATION) {
+    const { applyDemonstrationProfile } = await import("./demonstration");
+    await applyDemonstrationProfile({ tournamentId: current.id, footballId: football.id, badmintonId: badminton.id, sprintId: sprint.id, adminId: staff.ADMIN, adminName: SN("Asha Admin (demo)") });
+  }
 
   const count = await prisma.student.count();
   console.log(`\n✔ Seeded ${count} student profiles, ${sports.length} sports, ${DEMO_STAFF.length} staff users.`);

@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { ClipboardList, Home, IdCard, Trophy } from "lucide-react";
+import { ClipboardList, Compass, Home, IdCard, ShieldCheck, Trophy } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 const items = [
@@ -11,16 +11,17 @@ const items = [
   { href: "/register", label: "Register", icon: ClipboardList },
   { href: "/status", label: "Account", icon: IdCard },
 ];
+const demoItems = [items[0], items[1], { href: "/explore", label: "Explore", icon: Compass }, { href: "/staff/login", label: "Staff", icon: ShieldCheck }];
 
 /** Student bottom navigation — mobile only. */
-export function BottomNav() {
+export function BottomNav({ demonstration = false }: { demonstration?: boolean }) {
   const pathname = usePathname();
   // The wizard has its own sticky Next/Back bar.
   if (pathname.startsWith("/register")) return null;
   return (
     <nav aria-label="Primary" className="safe-bottom fixed inset-x-0 bottom-0 z-40 border-t border-border bg-surface md:hidden">
       <ul className="grid grid-cols-4">
-        {items.map(({ href, label, icon: Icon }) => {
+        {(demonstration ? demoItems : items).map(({ href, label, icon: Icon }) => {
           const active = href === "/" ? pathname === "/" : pathname.startsWith(href);
           return (
             <li key={href}>

@@ -24,7 +24,7 @@ export function WorkspaceTabs({ tabs }: { tabs: WorkspaceTab[] }) {
                 href={t.href}
                 aria-current={active ? "page" : undefined}
                 className={cn(
-                  "-mb-px inline-flex min-h-11 items-center gap-2 border-b-2 px-3 text-small font-semibold whitespace-nowrap transition-colors",
+                  "-mb-px inline-flex min-h-11 items-center gap-1.5 border-b-2 px-2.5 text-small font-semibold whitespace-nowrap transition-colors",
                   active ? "border-accent text-fg" : "border-transparent text-muted hover:border-border-strong hover:text-fg",
                 )}
               >

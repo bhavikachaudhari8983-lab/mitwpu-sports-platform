@@ -8,6 +8,7 @@ import { MAIN_PATH, PHASE_TONE, fromLegacyStatus, phaseOf, stageBlocker, statusT
 const WAITING = ["SUBMITTED", "PENDING_REVIEW", "PENDING_DOCUMENTS", "CORRECTION_REQUESTED", "RESUBMITTED", "PENDING_VERIFICATION", "INCOMPLETE"];
 const OPEN_CASES = ["NOT_STARTED", "PENDING", "UNDER_REVIEW", "NEEDS_CORRECTION"];
 const LIVE_OPS = ["IN_PROGRESS", "PERIOD_BREAK", "PAUSED"];
+const fmtDay = (iso: string) => new Date(`${iso}T12:00:00+05:30`).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Kolkata" });
 const istDayBounds = (d = new Date()) => {
   const day = new Date(d.getTime() + 5.5 * 3600_000).toISOString().slice(0, 10);
   return { from: new Date(`${day}T00:00:00+05:30`), to: new Date(`${day}T23:59:59.999+05:30`) };
@@ -52,7 +53,7 @@ export async function tournamentCards(ids: string[], viewer: PermissionSubject, 
     ]);
     return {
       id: t.id, name: t.name, slug: t.slug, stage: t.stage, status: statusText(t.stage), tone: PHASE_TONE[phaseOf(t.stage)],
-      dates: t.startDate ? `${t.startDate}${t.endDate && t.endDate !== t.startDate ? ` – ${t.endDate}` : ""}` : null, roles: roles.get(t.id) ?? [],
+      dates: t.startDate ? `${fmtDay(t.startDate)}${t.endDate && t.endDate !== t.startDate ? ` – ${fmtDay(t.endDate)}` : ""}` : null, roles: roles.get(t.id) ?? [],
       waitingEntries, squadsPending, openCases, liveMatches, matchesToday,
       nextLabel: next ? STATUS_LABEL[next as LifecycleStatus] : null, nextBlocker,
     };

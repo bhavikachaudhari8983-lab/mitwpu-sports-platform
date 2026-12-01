@@ -19,8 +19,10 @@ const links = [
   { href: "/status", label: "My account" },
   { href: "/privacy", label: "Privacy" },
 ];
+// Hosted demonstration: athlete sign-in isn't connected, so the guided tour takes the athlete links' place.
+const demoLinks = [links[0], links[1], links[2], { href: "/explore", label: "Explore" }, links[5]];
 
-export function SiteHeader() {
+export function SiteHeader({ demonstration = false }: { demonstration?: boolean }) {
   const pathname = usePathname();
   const { data } = useSession();
   const role = data?.user?.role;
@@ -31,7 +33,7 @@ export function SiteHeader() {
       <div className="mx-auto flex h-20 max-w-7xl items-center justify-between gap-4 px-4 sm:px-6">
         <Logo />
         <nav aria-label="Main" className="hidden items-center gap-1 md:flex">
-          {links.map((l) => {
+          {(demonstration ? demoLinks : links).map((l) => {
             const active = l.href === "/" ? pathname === "/" : pathname.startsWith(l.href);
             return (
               <Link

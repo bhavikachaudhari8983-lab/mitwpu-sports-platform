@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { APP_NAME, CONTACT_EMAIL } from "@/lib/constants";
+import { isPublicDemonstration } from "@/lib/env";
 import { getSettings } from "@/lib/settings";
 import { PageHero } from "@/components/layout/page-hero";
 
@@ -31,7 +32,7 @@ export default async function PrivacyPage() {
       <div className="mt-10 space-y-10 [&_h2]:text-[1.5rem] [&_h2]:sm:text-[1.75rem] [&_p]:mt-3 [&_ul]:mt-3">
         <section>
           <h2>1. Who is responsible</h2>
-          <p>MIT World Peace University, Pune is the Data Fiduciary. Questions and complaints go to the Grievance Officer, Sports Office: <a className="font-semibold underline underline-offset-4" href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a>. We reply within 7 working days.</p>
+          <p>MIT World Peace University, Pune is the Data Fiduciary. {isPublicDemonstration() ? <>On this demonstration site no grievance officer is appointed; the university&apos;s own deployment names its Grievance Officer and contact here.</> : <>Questions and complaints go to the Grievance Officer, Sports Office: <a className="font-semibold underline underline-offset-4" href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a>. We reply within 7 working days.</>}</p>
         </section>
 
         <section>

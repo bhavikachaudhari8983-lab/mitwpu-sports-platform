@@ -12,9 +12,9 @@ export function TournamentCards({ cards, empty }: { cards: TournamentCard[]; emp
       {cards.map((c) => {
         const base = `/admin/tournaments/${c.id}`;
         const waiting = [
-          c.waitingEntries ? { n: c.waitingEntries, label: "registrations to review", href: `${base}/registrations?status=OPEN` } : null,
-          c.openCases ? { n: c.openCases, label: "verification cases open", href: `${base}/verification` } : null,
-          c.squadsPending ? { n: c.squadsPending, label: "squads to approve", href: `${base}/teams?squad=PENDING_REVIEW` } : null,
+          c.waitingEntries ? { n: c.waitingEntries, label: c.waitingEntries === 1 ? "registration to review" : "registrations to review", href: `${base}/registrations?status=OPEN` } : null,
+          c.openCases ? { n: c.openCases, label: c.openCases === 1 ? "verification case open" : "verification cases open", href: `${base}/verification` } : null,
+          c.squadsPending ? { n: c.squadsPending, label: c.squadsPending === 1 ? "squad to approve" : "squads to approve", href: `${base}/teams?squad=PENDING_REVIEW` } : null,
         ].filter((x): x is { n: number; label: string; href: string } => !!x);
         return (
           <li key={c.id} className="flex flex-col rounded-xl border border-border bg-surface p-4 shadow-card">

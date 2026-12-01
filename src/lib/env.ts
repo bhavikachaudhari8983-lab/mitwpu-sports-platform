@@ -9,3 +9,11 @@ export function isDemoMode(): boolean {
   if (v === "false") return false;
   return process.env.NODE_ENV !== "production";
 }
+
+/**
+ * Hosted demonstration (teachers / university staff): a separate database with synthetic data only, DEMO_MODE off.
+ * Shows a notice on every page asking visitors not to enter real personal information.
+ */
+export function isPublicDemonstration(): boolean {
+  return process.env.PUBLIC_DEMONSTRATION === "true";
+}

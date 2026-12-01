@@ -3,6 +3,8 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ArrowLeft, Medal, Radio } from "lucide-react";
 import { prisma } from "@/lib/prisma";
+import { isPubliclyVisible } from "@/lib/public-portal";
+import { publicViewer } from "@/lib/public-viewer";
 import { institutionOf, matchesFor, sideOf, standings, teamInstitution } from "@/lib/competition";
 import { formatDateTime, formatDob, cn } from "@/lib/utils";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
@@ -23,9 +25,10 @@ const MEDAL_DOT = ["", "bg-[#C9A227]", "bg-[#9AA3AE]", "bg-[#B0703A]"];
 
 export default async function PublicEvent({ params }: { params: Promise<{ eventId: string }> }) {
   const { eventId } = await params;
-  const ev = await prisma.event.findUnique({ where: { id: eventId, active: true }, include: { sport: true, ageCategory: true } });
-  if (!ev) notFound();
-  const [matches, placings] = await Promise.all([
+  const ev = await prisma.event.findUnique({ where: { id: eventId, active: true }, include: { sport: true, ageCategory: true, tournament: { select: { status: true, registrationClosesAt: true, visibility: true } } } });
+  // Part 10: an event of a draft / private (or, for outsiders, internal) tournament doesn't exist publicly.
+  if (!ev || (ev.tournament && !isPubliclyVisible(ev.tournament, await publicViewer()))) notFound();
+  const [allMatches, placings] = await Promise.all([
     matchesFor(eventId),
     prisma.placing.findMany({
       where: { eventId },
@@ -33,6 +36,8 @@ export default async function PublicEvent({ params }: { params: Promise<{ eventI
       include: { team: { include: { school: true } }, student: { select: { fullName: true, universityName: true, school: { select: { name: true } } } } },
     }),
   ]);
+  // Only published fixtures are public (Part 8): draft draws and unpublished stages stay with the organisers.
+  const matches = allMatches.filter((m) => m.publishedAt);
   const real = matches.filter((m) => !m.bye);
   const live = real.some((m) => m.status === "LIVE");
   const divisions = [...new Set(real.map((m) => m.division ?? null))];

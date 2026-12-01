@@ -16,7 +16,9 @@ export type PlannedMatch = {
   loserNextKey?: string;
   loserNextSide?: "HOME" | "AWAY";
   group?: string | null;
-  bracket?: "MAIN" | "WINNERS" | "LOSERS" | "FINAL";
+  bracket?: "MAIN" | "WINNERS" | "LOSERS" | "FINAL" | "THIRD_PLACE";
+  /** Fixture stage: GROUP | KNOCKOUT | LEAGUE | SWISS (set by the caller; shown in fixture lists). */
+  stage?: string;
 };
 
 export const divKey = (d: string | null) => d ?? "";
@@ -205,4 +207,161 @@ export function swissPairing(ranked: Entrant[], previous: Set<string>, hadBye: S
     out.push({ division, round, roundLabel: `Round ${round}`, slot: ++slot, home: a, away: b, key: `sw:${divKey(division)}:${round}:${slot}`, bracket: "MAIN" });
   }
   return out;
+}
+
+// ---------------------------------------------------------------- Part 8: draws (pure)
+
+/** Deterministic random numbers from a recorded draw seed (mulberry32 over a string hash), so a draw can be re-run. */
+export function rngFromSeed(seed: string): () => number {
+  let h = 1779033703 ^ seed.length;
+  for (let i = 0; i < seed.length; i++) { h = Math.imul(h ^ seed.charCodeAt(i), 3432918353); h = (h << 13) | (h >>> 19); }
+  let a = h >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/** Round robin played N times (2 = home and away). Later legs follow the first, with home and away swapped on even legs. */
+export function repeatEncounters(single: PlannedMatch[], encounters: number): PlannedMatch[] {
+  if (encounters <= 1) return single;
+  const rounds = Math.max(0, ...single.map((m) => m.round));
+  const out: PlannedMatch[] = [];
+  for (let leg = 0; leg < encounters; leg++) {
+    for (const m of single) {
+      const swap = leg % 2 === 1;
+      out.push({ ...m, round: m.round + leg * rounds, roundLabel: m.roundLabel.replace(/Matchday (\d+)/, (_x, d) => `Matchday ${Number(d) + leg * rounds}`), home: swap ? m.away : m.home, away: swap ? m.home : m.away, key: `${m.key}:leg${leg + 1}` });
+    }
+  }
+  return out;
+}
+
+/** Adds a third-place match fed by the losers of the semi-finals (needs a real semi-final round: 4 or more entrants). */
+export function withThirdPlace(planned: PlannedMatch[], division: string | null): PlannedMatch[] {
+  const main = planned.filter((m) => (m.bracket ?? "MAIN") === "MAIN" && (m.division ?? null) === division && m.stage !== "GROUP");
+  if (!main.length) return planned;
+  const finalRound = Math.max(...main.map((m) => m.round));
+  const semis = main.filter((m) => m.round === finalRound - 1);
+  if (semis.length !== 2) return planned;
+  const tp: PlannedMatch = { division, round: finalRound, roundLabel: "Third-place match", slot: 2, home: null, away: null, key: `tp:${divKey(division)}`, bracket: "THIRD_PLACE", stage: "KNOCKOUT" };
+  semis.forEach((s, i) => { s.loserNextKey = tp.key; s.loserNextSide = i === 0 ? "HOME" : "AWAY"; });
+  return [...planned, tp];
+}
+
+/** Renames rounds by their default label ("Final" → "Grand Final", "Matchday 1" → "Opening day"). */
+export function applyRoundNames(planned: PlannedMatch[], names: Record<string, string> | null | undefined): PlannedMatch[] {
+  if (!names) return planned;
+  for (const m of planned) {
+    const base = m.roundLabel.replace(/^Group \S+ · /, "");
+    const custom = names[base];
+    if (custom) m.roundLabel = m.roundLabel.slice(0, m.roundLabel.length - base.length) + custom;
+  }
+  return planned;
+}
+
+export type GroupAllocation = { groups: Record<string, Entrant[]>; notes: string[] };
+
+/**
+ * Snake allocation (seed 1 → group A, seed 2 → group B, … back again), optionally keeping entrants of one institution
+ * apart: within each pot, an entrant is placed in the nearest group of the snake order that has no one from the same
+ * institution yet (if every group already has one, the snake position is kept and a note explains why).
+ * Unequal groups are refused unless allowed.
+ */
+export function allocateGroups(entrants: Entrant[], names: string[], opts: { separateInstitutions?: boolean; allowUnequal?: boolean } = {}): GroupAllocation {
+  const g = names.length;
+  if (g < 1) throw new Error("At least one group is needed.");
+  if (entrants.length < g * 2) throw new Error(`At least ${g * 2} entrants are needed for ${g} groups (two per group).`);
+  if (entrants.length % g && !opts.allowUnequal) throw new Error(`${entrants.length} entrants don't divide equally into ${g} groups. Change the number of groups, or allow unequal groups in the format settings.`);
+  const groups: Record<string, Entrant[]> = Object.fromEntries(names.map((n) => [n, []]));
+  const notes: string[] = [];
+  for (let start = 0; start < entrants.length; start += g) {
+    const pot = entrants.slice(start, start + g);
+    const row = start / g;
+    const order = row % 2 === 0 ? [...names] : [...names].reverse();
+    const free = new Set(order);
+    for (let i = 0; i < pot.length; i++) {
+      const e = pot[i];
+      let target = order.find((n) => free.has(n))!;
+      if (opts.separateInstitutions) {
+        const clean = order.find((n) => free.has(n) && !groups[n].some((x) => x.institution === e.institution));
+        if (clean) target = clean;
+        else notes.push(`${e.name} shares group ${target} with another entrant from ${e.institution}: every open group already had one.`);
+      }
+      free.delete(target);
+      groups[target].push(e);
+    }
+  }
+  return { groups, notes };
+}
+
+/** Round robin inside each group, played `encounters` times. */
+export function groupMatches(groups: Record<string, Entrant[]>, division: string | null, encounters = 1): PlannedMatch[] {
+  return Object.keys(groups).sort().flatMap((g) => repeatEncounters(roundRobin(groups[g], division, g, "grp:"), encounters)).map((m) => ({ ...m, stage: "GROUP" }));
+}
+
+/**
+ * Knockout order that keeps entrants of one institution apart in the first round where possible: a clashing pair's
+ * unseeded entrant is swapped with an unseeded entrant of another pair when that fixes both pairs. Seeds never move.
+ */
+export function separateInstitutionsInBracket(order: Entrant[]): { order: Entrant[]; notes: string[] } {
+  const size = 2 ** Math.ceil(Math.log2(Math.max(2, order.length)));
+  const pos = bracketOrder(size); // pos[k] = seed number in bracket position k
+  const list = [...order];
+  const at = (k: number) => list[pos[k] - 1] ?? null;
+  const notes: string[] = [];
+  const pairs = Array.from({ length: size / 2 }, (_, i) => [i * 2, i * 2 + 1]);
+  const clash = (p: number[]) => { const a = at(p[0]), b = at(p[1]); return !!a && !!b && a.institution === b.institution; };
+  for (const p of pairs) {
+    if (!clash(p)) continue;
+    const mover = [p[1], p[0]].find((k) => at(k) && at(k)!.seed == null);
+    if (mover == null) { notes.push(`${at(p[0])!.name} and ${at(p[1])!.name} (both ${at(p[0])!.institution}) meet in round one: both are seeded.`); continue; }
+    let fixed = false;
+    for (const q of pairs) {
+      if (q === p) continue;
+      for (const k of q) {
+        const other = at(k);
+        if (!other || other.seed != null) continue;
+        const i1 = pos[mover] - 1, i2 = pos[k] - 1;
+        [list[i1], list[i2]] = [list[i2], list[i1]];
+        if (!clash(p) && !clash(q)) { fixed = true; break; }
+        [list[i1], list[i2]] = [list[i2], list[i1]];
+      }
+      if (fixed) break;
+    }
+    if (!fixed) notes.push(`${at(p[0])!.name} and ${at(p[1])!.name} (both ${at(p[0])!.institution}) meet in round one: no swap could separate them.`);
+  }
+  return { order: list, notes };
+}
+
+/** Lane order for a heat: best seeds in the centre lanes (8 lanes → 4, 5, 3, 6, 2, 7, 1, 8). */
+export function laneOrder(lanes: number): number[] {
+  const mid = Math.ceil(lanes / 2);
+  const out = [mid];
+  for (let d = 1; out.length < lanes; d++) {
+    if (mid + d <= lanes) out.push(mid + d);
+    if (mid - d >= 1 && out.length < lanes) out.push(mid - d);
+  }
+  return out;
+}
+
+export type PlannedHeat = { number: number; lanes: Array<{ lane: number; entrant: Entrant }> };
+
+/**
+ * Heats for a ranked-results event: entrants (already in draw order) are spread across heats in serpentine order so
+ * seeds are shared out evenly, then given lanes centre-out within each heat. Nobody is put into a team.
+ */
+export function heatsFor(entrants: Entrant[], laneCount: number): PlannedHeat[] {
+  if (laneCount < 2) throw new Error("A heat needs at least two lanes.");
+  if (entrants.length < 1) return [];
+  const count = Math.ceil(entrants.length / laneCount);
+  const buckets: Entrant[][] = Array.from({ length: count }, () => []);
+  entrants.forEach((e, i) => {
+    const row = Math.floor(i / count);
+    const col = row % 2 === 0 ? i % count : count - 1 - (i % count);
+    buckets[col].push(e);
+  });
+  const order = laneOrder(laneCount);
+  return buckets.map((b, i) => ({ number: i + 1, lanes: b.map((e, j) => ({ lane: order[j], entrant: e })).sort((x, y) => x.lane - y.lane) }));
 }

@@ -1,3 +1,4 @@
+import { NavProgress } from "@/components/ui/nav-progress";
 import type { Metadata, Viewport } from "next";
 import { JetBrains_Mono, Lato } from "next/font/google";
 import "./globals.css";
@@ -36,6 +37,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           Skip to main content
         </a>
         <OfflineBanner />
+        <NavProgress />
         <Providers>{children}</Providers>
       </body>
     </html>

@@ -61,7 +61,7 @@ export async function issueForEvent(eventId: string, actor: Actor & { type: "STA
   const student = { select: { id: true, fullName: true, universityName: true, status: true, school: { select: { name: true } } } } as const;
   const [regs, placings] = await Promise.all([
     // Withdrawn, rejected, disqualified or waitlisted entries get no participation certificate.
-    prisma.registration.findMany({ where: { eventId, student: { status: "APPROVED" }, status: { notIn: ["WITHDRAWN", "REJECTED", "DISQUALIFIED", "WAITLISTED", "INCOMPLETE"] } }, include: { weightCategory: true, student } }),
+    prisma.registration.findMany({ where: { eventId, student: { status: "APPROVED" }, status: { notIn: ["WITHDRAWN", "REJECTED", "DISQUALIFIED", "CANCELLED", "WAITLISTED", "DRAFT", "STARTED", "WAITLISTED", "INCOMPLETE"] } }, include: { weightCategory: true, student } }),
     prisma.placing.findMany({ where: { eventId, position: { lte: 3 } }, include: { student, team: { include: { members: { include: { student } } } } } }),
   ]);
   const wanted: Array<{ s: { id: string; fullName: string | null; universityName: string | null; school: { name: string } | null }; kind: CertKind; division: string | null }> = [];

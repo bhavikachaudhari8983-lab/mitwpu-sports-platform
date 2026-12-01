@@ -1,6 +1,7 @@
 import { ACTIVE_STATUSES } from "./tournament-lifecycle";
 // Real data for the public home page. Only public information: names and institutions, never IDs, ages or contacts.
 import { prisma } from "./prisma";
+import { PUBLIC_EVENT_WHERE } from "./public-portal";
 import { sideOf } from "./competition";
 import { isPublishable } from "./result-status";
 import { registrationWindowProblem } from "./tournaments";
@@ -44,7 +45,8 @@ const sides = {
 
 type Row = Awaited<ReturnType<typeof loadMatches>>[number];
 function loadMatches(where: object, orderBy: object, take: number) {
-  return prisma.match.findMany({ where: { bye: false, event: { active: true }, ...where }, orderBy, take, include: sides });
+  // Part 10: only matches of publicly visible tournaments (or events without a tournament).
+  return prisma.match.findMany({ where: { bye: false, publishedAt: { not: null }, event: PUBLIC_EVENT_WHERE, ...where }, orderBy, take, include: sides });
 }
 
 function toPublic(m: Row): PublicMatch {

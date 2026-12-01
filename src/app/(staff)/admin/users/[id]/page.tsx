@@ -9,6 +9,7 @@ import { listAssignments } from "@/lib/role-assignments";
 import { ROLE_INFO, TOURNAMENT_ROLES, effectivePermissions, PERMISSION_INFO } from "@/lib/permissions";
 import { formatIst } from "@/lib/tournaments";
 import { PageHeader, DefinitionList } from "@/components/ui/card";
+import { InlineAction } from "@/components/registrations/panels";
 import { Badge } from "@/components/ui/badge";
 import { RevokeButton, UserActions } from "@/components/admin/users-panels";
 
@@ -18,7 +19,7 @@ export const dynamic = "force-dynamic";
 export default async function UserPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const me = await requireStaffPage(["ADMIN"], `/admin/users/${id}`);
-  const u = await prisma.staffUser.findUnique({ where: { id }, include: { sport: { select: { name: true } } } });
+  const u = await prisma.staffUser.findUnique({ where: { id }, include: { sport: { select: { name: true } }, institutionRef: { select: { officialName: true } } } });
   if (!u) notFound();
   const isAdminTarget = u.role === "ADMIN" || u.role === "SUPER_ADMIN";
   const canManage = u.id !== me.id && (!isAdminTarget || me.role === "SUPER_ADMIN");
@@ -42,13 +43,15 @@ export default async function UserPage({ params }: { params: Promise<{ id: strin
         { label: "Base role", value: ROLE_LABEL[u.role as StaffRole] ?? u.role },
         { label: "What the base role allows", value: isAdminTarget ? "Everything on the platform" + (u.role === "SUPER_ADMIN" ? ", including administrator accounts" : " except managing administrator accounts") : basePerms!.length ? basePerms!.map((p) => PERMISSION_INFO[p].label).join("; ") : "Nothing by itself: only the tournament roles below" },
         ...(u.sport ? [{ label: "Sport", value: u.sport.name }] : []),
-        ...(u.institution ? [{ label: "Institution (typed, not verified)", value: u.institution }] : []),
+        ...(u.institution && !u.institutionId ? [{ label: "Institution (typed, not verified)", value: u.institution }] : []),
+        ...(u.role === "TEAM_MANAGER" ? [{ label: "Institution record (used for teams and squads)", value: u.institutionRef?.officialName ?? "Not linked: this manager can't register teams until linked" }] : []),
         { label: "Status reason", value: u.statusReason ?? "—" },
         { label: "Email verified", value: u.emailVerifiedAt ? formatIst(u.emailVerifiedAt) : "Not yet (verified when the invite or a reset link is used)" },
         { label: "Last sign-in", value: u.lastLoginAt ? formatIst(u.lastLoginAt) : "Never" },
         { label: "Password last changed", value: u.passwordChangedAt ? formatIst(u.passwordChangedAt) : "—" },
         ...(u.lockedUntil && u.lockedUntil > new Date() ? [{ label: "Sign-in locked until", value: formatIst(u.lockedUntil) }] : []),
       ]} />
+      {u.role === "TEAM_MANAGER" && canManage && <InlineAction endpoint="/api/admin/users" body={{ op: "institution", id: u.id }} label="Link to an institution record" done="Linked" fields={[{ name: "institutionId", label: "Institution (from the registry)", type: "select", options: (await prisma.institution.findMany({ where: { status: { notIn: ["REJECTED", "ARCHIVED", "MERGED"] } }, select: { id: true, officialName: true }, orderBy: { officialName: "asc" }, take: 500 })).map((i) => ({ value: i.id, label: i.officialName })) }]} />}
 
       <UserActions
         user={{ id: u.id, name: u.name, status: u.status, role: u.role }}

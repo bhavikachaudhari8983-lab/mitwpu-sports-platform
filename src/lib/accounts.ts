@@ -228,6 +228,25 @@ export async function setStaffStatus(staffId: string, to: "ACTIVE" | "SUSPENDED"
 }
 
 /** Changes the base (platform) role. Admin roles on either side need a super administrator. */
+/**
+ * Links a team-manager account to its institution's registry record (Part 7): team registration and squad access use
+ * the record, never the typed name. Only institutions that can take part (not rejected, archived or merged).
+ */
+export async function setStaffInstitution(staffId: string, institutionId: string | null, actor: StaffActor, ip: string | null) {
+  const u = await prisma.staffUser.findUnique({ where: { id: staffId } });
+  if (!u) throw fail(404, "Account not found.");
+  await guardTarget(actor, u, "users.update", ip);
+  if (u.role !== "TEAM_MANAGER") throw fail(409, "Only team-manager accounts are linked to an institution here (representatives get theirs through an approved request).");
+  let name: string | null = null;
+  if (institutionId) {
+    const inst = await prisma.institution.findUnique({ where: { id: institutionId }, select: { officialName: true, status: true } });
+    if (!inst || ["REJECTED", "ARCHIVED", "MERGED"].includes(inst.status)) throw fail(400, "Choose an institution from the registry.", { institutionId: "Not available" });
+    name = inst.officialName;
+  }
+  await prisma.staffUser.update({ where: { id: staffId }, data: { institutionId, ...(name ? { institution: name } : {}) } });
+  await audit({ actor, action: "STAFF_CHANGED", entityType: "StaffUser", entityId: staffId, summary: `${u.name}: institution record ${name ?? "removed"}`, before: { institutionId: u.institutionId }, after: { institutionId }, ip });
+}
+
 export async function changeBaseRole(staffId: string, role: StaffRole, reasonText: string, extra: { sportId?: string | null; institution?: string | null }, actor: StaffActor, ip: string | null) {
   const reason = reasonText.trim();
   if (reason.length < 3) throw fail(400, "Give a reason.", { reason: "Required" });

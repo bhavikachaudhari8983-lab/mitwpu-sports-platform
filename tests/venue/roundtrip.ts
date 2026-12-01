@@ -24,6 +24,13 @@ async function main() {
     const { match } = await stateOf(pack.testMatchId);
     const rules = rulesFor(match.event.sport.slug, match.event.rules, match.event.format);
     const main = controlsFor(rules).find((c) => c.perSide && ["POINT", "SCORE", "GAME_RESULT"].includes(c.kind))!;
+    // Part 9: check in, open and start the match before scoring.
+    const player = match.homeStudentId ?? (await prisma.teamMember.findFirstOrThrow({ where: { teamId: match.homeTeamId! } })).studentId;
+    const { moveOp, startMatch } = await import("../../src/lib/match-ops");
+    await moveOp(pack.testMatchId, "CHECK_IN_OPEN", actor);
+    await checkIn(pack.testMatchId, { type: "STUDENT", id: player }, "PRESENT", "QR", {}, actor, null);
+    await moveOp(pack.testMatchId, "READY", actor, { reason: "Venue readiness confirmed" });
+    await startMatch(pack.testMatchId, actor);
     let seq = 0;
     for (let i = 0; i < 200; i++) {
       const s = (await stateOf(pack.testMatchId)).state;
@@ -31,10 +38,8 @@ async function main() {
       const kind = s.phase === "SHOOTOUT" ? "SHOOTOUT" : rules.model === "PERIODS" || rules.model === "BOUT" ? (i % 3 === 2 ? "PERIOD_END" : main.kind) : main.kind;
       await syncScoreEvents(pack.testMatchId, "venue-phone-01", [{ id: `venue-ev-${i}`, seq: ++seq, kind, side: kind === "PERIOD_END" ? null : "HOME", value: kind === "SHOOTOUT" ? 1 : main.value ?? null, at: new Date(Date.now() + i).toISOString() }], actor);
     }
-    const player = match.homeStudentId ?? (await prisma.teamMember.findFirstOrThrow({ where: { teamId: match.homeTeamId! } })).studentId;
-    await checkIn(pack.testMatchId, { type: "STUDENT", id: player }, "PRESENT", "QR", {}, actor, null);
     await submitResult(pack.testMatchId, "Scored at the venue", actor, null);
-    await confirmResult(pack.testMatchId, actor, null);
+    await confirmResult(pack.testMatchId, actor, null, { imported: true }); // single-person venue test only
     const m = await prisma.match.findUniqueOrThrow({ where: { id: pack.testMatchId } });
     console.log(`venue: ${m.status} ${m.resultStatus} ${m.homeScore}-${m.awayScore}, events ${await prisma.scoreEvent.count({ where: { matchId: m.id } })}`);
   } else if (step === "check") {

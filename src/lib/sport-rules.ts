@@ -10,6 +10,8 @@ export type ScoringModel = "SETS" | "PERIODS" | "CRICKET" | "GAMES" | "BOUT" | "
 export type Rules = {
   model: ScoringModel;
   label: string;
+  /** false = no scoring engine exists for this sport: live scoring is refused and labelled unsupported (Part 9). */
+  supported?: boolean;
   // SETS (badminton, table tennis, volleyball, tennis-by-games)
   bestOf?: number; // number of sets/games in the match (odd)
   pointsPerSet?: number;
@@ -35,20 +37,23 @@ export type Rules = {
   // players
   playersOnField?: number;
   squadMax?: number;
-  substitutes?: number;
+  substitutes?: number; // maximum substitutions per team (undefined = unlimited when substitutions are allowed)
+  /** Part 9: whether substitutions exist in this sport at all, and whether a substituted player may come back on. */
+  substitutionsAllowed?: boolean;
+  rollingSubstitutions?: boolean;
 };
 
 const BASE: Record<string, Rules> = {
   badminton: { model: "SETS", label: "Badminton", bestOf: 3, pointsPerSet: 21, winBy: 2, cap: 30, playersOnField: 1 },
   "table-tennis": { model: "SETS", label: "Table tennis", bestOf: 5, pointsPerSet: 11, winBy: 2, cap: null, playersOnField: 1 },
-  volleyball: { model: "SETS", label: "Volleyball", bestOf: 5, pointsPerSet: 25, finalSetPoints: 15, winBy: 2, cap: null, playersOnField: 6, squadMax: 12, substitutes: 6 },
+  volleyball: { model: "SETS", label: "Volleyball", bestOf: 5, pointsPerSet: 25, finalSetPoints: 15, winBy: 2, cap: null, playersOnField: 6, squadMax: 12, substitutes: 6, substitutionsAllowed: true, rollingSubstitutions: true },
   tennis: { model: "SETS", label: "Tennis (games)", bestOf: 3, pointsPerSet: 6, winBy: 2, cap: 7, playersOnField: 1 },
-  football: { model: "PERIODS", label: "Football", periods: 2, periodMinutes: 45, scoreValues: [1], scoreLabel: "Goal", drawAllowed: true, extraPeriods: 2, extraMinutes: 15, shootout: true, playersOnField: 11, squadMax: 18, substitutes: 5 },
-  futsal: { model: "PERIODS", label: "Futsal", periods: 2, periodMinutes: 20, scoreValues: [1], scoreLabel: "Goal", drawAllowed: true, extraPeriods: 2, extraMinutes: 5, shootout: true, playersOnField: 5, squadMax: 12 },
-  basketball: { model: "PERIODS", label: "Basketball", periods: 4, periodMinutes: 10, scoreValues: [1, 2, 3], scoreLabel: "Points", drawAllowed: false, extraPeriods: 1, extraMinutes: 5, shootout: false, foulLimit: 5, playersOnField: 5, squadMax: 12 },
-  kabaddi: { model: "PERIODS", label: "Kabaddi", periods: 2, periodMinutes: 20, scoreValues: [1, 2, 3], scoreLabel: "Points", drawAllowed: true, extraPeriods: 2, extraMinutes: 5, shootout: true, playersOnField: 7, squadMax: 12 },
-  handball: { model: "PERIODS", label: "Handball", periods: 2, periodMinutes: 30, scoreValues: [1], scoreLabel: "Goal", drawAllowed: true, extraPeriods: 2, extraMinutes: 5, shootout: true, playersOnField: 7, squadMax: 16 },
-  hockey: { model: "PERIODS", label: "Hockey", periods: 4, periodMinutes: 15, scoreValues: [1], scoreLabel: "Goal", drawAllowed: true, extraPeriods: 0, shootout: true, playersOnField: 11, squadMax: 18 },
+  football: { model: "PERIODS", label: "Football", periods: 2, periodMinutes: 45, scoreValues: [1], scoreLabel: "Goal", drawAllowed: true, extraPeriods: 2, extraMinutes: 15, shootout: true, playersOnField: 11, squadMax: 18, substitutes: 5, substitutionsAllowed: true, rollingSubstitutions: false },
+  futsal: { model: "PERIODS", label: "Futsal", periods: 2, periodMinutes: 20, scoreValues: [1], scoreLabel: "Goal", drawAllowed: true, extraPeriods: 2, extraMinutes: 5, shootout: true, playersOnField: 5, squadMax: 12, substitutionsAllowed: true, rollingSubstitutions: true },
+  basketball: { model: "PERIODS", label: "Basketball", periods: 4, periodMinutes: 10, scoreValues: [1, 2, 3], scoreLabel: "Points", drawAllowed: false, extraPeriods: 1, extraMinutes: 5, shootout: false, foulLimit: 5, playersOnField: 5, squadMax: 12, substitutionsAllowed: true, rollingSubstitutions: true },
+  kabaddi: { model: "PERIODS", label: "Kabaddi", periods: 2, periodMinutes: 20, scoreValues: [1, 2, 3], scoreLabel: "Points", drawAllowed: true, extraPeriods: 2, extraMinutes: 5, shootout: true, playersOnField: 7, squadMax: 12, substitutionsAllowed: true, rollingSubstitutions: true },
+  handball: { model: "PERIODS", label: "Handball", periods: 2, periodMinutes: 30, scoreValues: [1], scoreLabel: "Goal", drawAllowed: true, extraPeriods: 2, extraMinutes: 5, shootout: true, playersOnField: 7, squadMax: 16, substitutionsAllowed: true, rollingSubstitutions: true },
+  hockey: { model: "PERIODS", label: "Hockey", periods: 4, periodMinutes: 15, scoreValues: [1], scoreLabel: "Goal", drawAllowed: true, extraPeriods: 0, shootout: true, playersOnField: 11, squadMax: 18, substitutionsAllowed: true, rollingSubstitutions: true },
   cricket: { model: "CRICKET", label: "Cricket", overs: 20, wicketsPerInnings: 10, shootout: true, playersOnField: 11, squadMax: 15 },
   chess: { model: "GAMES", label: "Chess", bestOf: 1, drawAllowed: true },
   esports: { model: "GAMES", label: "E-sports", bestOf: 3, drawAllowed: false },
@@ -62,12 +67,12 @@ const BASE: Record<string, Rules> = {
 };
 
 /** A generic rule set for sports not in the catalogue: periods with 1-point scores. */
-const FALLBACK: Rules = { model: "PERIODS", label: "Match", periods: 2, periodMinutes: 30, scoreValues: [1], scoreLabel: "Points", drawAllowed: true, extraPeriods: 0, shootout: true };
+const FALLBACK: Rules = { model: "PERIODS", label: "Match", supported: false, periods: 2, periodMinutes: 30, scoreValues: [1], scoreLabel: "Points", drawAllowed: true, extraPeriods: 0, shootout: true };
 
 /** The sport's default rules, with the event's overrides (JSON) applied on top. Unknown keys are ignored. */
 export function rulesFor(sportSlug: string, overridesJson?: string | null, format?: string | null): Rules {
   const key = Object.keys(BASE).find((k) => sportSlug === k || sportSlug.startsWith(`${k}-`) || sportSlug.includes(k)) ?? "";
-  const base = { ...(BASE[key] ?? FALLBACK) };
+  const base: Rules = { supported: true, ...(BASE[key] ?? FALLBACK) };
   if (overridesJson) {
     try {
       const o = JSON.parse(overridesJson) as Partial<Rules>;
@@ -76,6 +81,8 @@ export function rulesFor(sportSlug: string, overridesJson?: string | null, forma
         if (o[k] !== undefined) (base as Record<string, unknown>)[k] = o[k];
       }
       if (o.drawAllowed !== undefined) base.drawAllowed = o.drawAllowed;
+      if (o.substitutionsAllowed !== undefined) base.substitutionsAllowed = o.substitutionsAllowed;
+      if (o.rollingSubstitutions !== undefined) base.rollingSubstitutions = o.rollingSubstitutions;
       if (o.shootout !== undefined) base.shootout = o.shootout;
     } catch {
       /* invalid overrides: keep defaults (validated when saved) */
@@ -110,7 +117,8 @@ export type ScoreKind =
   | "GAME_RESULT" // GAMES: side wins a game/board; side null + value 0.5 = drawn game
   | "FINISH" // BOUT: win by fall / KO / disqualification (detail = method)
   | "INTERRUPTION" | "RESUME" | "NOTE"
-  | "CLOCK_START" | "CLOCK_STOP"; // match clock (timed sports); doesn't change the score
+  | "CLOCK_START" | "CLOCK_STOP" // match clock (timed sports); doesn't change the score
+  | "MATCH_START" | "MATCH_END" | "SUSPEND" | "INCIDENT"; // Part 9 operation events (status changes, incident records)
 
 export type ScoreEventInput = {
   id: string; // unique, generated on the device
@@ -121,7 +129,19 @@ export type ScoreEventInput = {
   wicket?: boolean | null;
   detail?: string | null;
   reversesId?: string | null;
+  /** Player involved: the scorer of a goal / point, or (cricket) the striker facing the ball. */
+  studentId?: string | null;
+  /** Cricket: the bowler of the ball. */
+  bowlerId?: string | null;
 };
+
+/** Individual figures, built only from balls that name the striker / bowler (a ball without them still counts for the team). */
+export type BatterFigures = { runs: number; balls: number; fours: number; sixes: number; out: boolean; how: string | null };
+export type BowlerFigures = { balls: number; runs: number; wickets: number; wides: number; noBalls: number };
+export type CricketInnings = { batting: Side; runs: number; wickets: number; legalBalls: number; extras: number; batters: Record<string, BatterFigures>; bowlers: Record<string, BowlerFigures>; order: string[] };
+const newInnings = (batting: Side): CricketInnings => ({ batting, runs: 0, wickets: 0, legalBalls: 0, extras: 0, batters: {}, bowlers: {}, order: [] });
+/** Run outs (and other dismissals not credited to the bowler) never count as the bowler's wicket. */
+export const NOT_BOWLERS_WICKET = ["Run out", "Retired out", "Obstructing the field", "Timed out", "Handled the ball"];
 
 export type SetScore = { home: number; away: number; winner: Side | null };
 export type MatchState = {
@@ -137,7 +157,7 @@ export type MatchState = {
   fouls: { home: number; away: number };
   cards: Array<{ side: Side; colour: string }>;
   timeouts: { home: number; away: number };
-  cricket?: { innings: Array<{ batting: Side; runs: number; wickets: number; legalBalls: number; extras: number }> };
+  cricket?: { innings: CricketInnings[] };
   finished: boolean;
   winner: Side | "DRAW" | null;
   method?: string | null; // BOUT finish method, "walkover", etc.
@@ -166,14 +186,14 @@ export function replay(r: Rules, events: readonly ScoreEventInput[]): MatchState
     shootout: { home: 0, away: 0, homeTaken: 0, awayTaken: 0 }, fouls: { home: 0, away: 0 }, cards: [], timeouts: { home: 0, away: 0 },
     finished: false, winner: null, interrupted: false, summary: "", ignored: [],
   };
-  if (r.model === "CRICKET") s.cricket = { innings: [{ batting: "HOME", runs: 0, wickets: 0, legalBalls: 0, extras: 0 }] };
+  if (r.model === "CRICKET") s.cricket = { innings: [newInnings("HOME")] };
   const k = (side: Side) => (side === "HOME" ? "home" : "away") as "home" | "away";
   const need = Math.floor((r.bestOf ?? 1) / 2) + 1;
 
   for (const e of live) {
     if (e.kind === "INTERRUPTION") { s.interrupted = true; continue; }
     if (e.kind === "RESUME") { s.interrupted = false; continue; }
-    if (e.kind === "NOTE" || e.kind === "SUBSTITUTION" || e.kind === "CLOCK_START" || e.kind === "CLOCK_STOP") continue;
+    if (e.kind === "NOTE" || e.kind === "SUBSTITUTION" || e.kind === "CLOCK_START" || e.kind === "CLOCK_STOP" || e.kind === "INCIDENT" || e.kind === "MATCH_START" || e.kind === "MATCH_END" || e.kind === "SUSPEND") continue;
     if (s.finished) { s.ignored.push({ id: e.id, reason: "Match already decided" }); continue; }
     if (e.kind === "FOUL" && e.side) { s.fouls[k(e.side)]++; continue; }
     if (e.kind === "TIMEOUT" && e.side) { s.timeouts[k(e.side)]++; continue; }
@@ -238,10 +258,27 @@ export function replay(r: Rules, events: readonly ScoreEventInput[]): MatchState
           const runs = Math.max(0, Math.min(7, e.value ?? 0));
           const extra = e.extra ?? null;
           const penalty = extra === "WIDE" || extra === "NO_BALL" ? 1 : 0;
+          const offBat = !extra || extra === "NO_BALL";
           cur.runs += runs + penalty;
-          if (extra) cur.extras += penalty + (extra === "BYE" || extra === "LEG_BYE" ? runs : 0);
+          if (extra) cur.extras += penalty + (extra === "BYE" || extra === "LEG_BYE" || extra === "WIDE" ? runs : 0);
           if (extra !== "WIDE" && extra !== "NO_BALL") cur.legalBalls++;
           if (e.wicket) cur.wickets++;
+          // Individual figures (only when the device named them).
+          if (e.studentId) {
+            const b = (cur.batters[e.studentId] ??= { runs: 0, balls: 0, fours: 0, sixes: 0, out: false, how: null });
+            if (!cur.order.includes(e.studentId)) cur.order.push(e.studentId);
+            if (extra !== "WIDE") b.balls++;
+            if (offBat) { b.runs += runs; if (runs === 4) b.fours++; if (runs === 6) b.sixes++; }
+            if (e.wicket) { b.out = true; b.how = e.detail ?? "Out"; }
+          }
+          if (e.bowlerId) {
+            const w = (cur.bowlers[e.bowlerId] ??= { balls: 0, runs: 0, wickets: 0, wides: 0, noBalls: 0 });
+            if (extra !== "WIDE" && extra !== "NO_BALL") w.balls++;
+            if (extra === "WIDE") { w.wides += 1 + runs; w.runs += 1 + runs; }
+            else if (extra === "NO_BALL") { w.noBalls++; w.runs += 1 + runs; }
+            else if (!extra) w.runs += runs;
+            if (e.wicket && !NOT_BOWLERS_WICKET.includes(e.detail ?? "")) w.wickets++;
+          }
           s[k(cur.batting)] = cur.runs;
           const allOut = cur.wickets >= (r.wicketsPerInnings ?? 10);
           const oversDone = cur.legalBalls >= (r.overs ?? 20) * 6;
@@ -249,9 +286,9 @@ export function replay(r: Rules, events: readonly ScoreEventInput[]): MatchState
             const target = inns[0].runs + 1;
             if (cur.runs >= target) { s.finished = true; s.winner = cur.batting; s.method = `won by ${(r.wicketsPerInnings ?? 10) - cur.wickets} wickets`; }
             else if (allOut || oversDone) endCricket(s, r);
-          } else if (allOut || oversDone) inns.push({ batting: cur.batting === "HOME" ? "AWAY" : "HOME", runs: 0, wickets: 0, legalBalls: 0, extras: 0 });
+          } else if (allOut || oversDone) inns.push(newInnings(cur.batting === "HOME" ? "AWAY" : "HOME"));
         } else if (e.kind === "INNINGS_END") {
-          if (inns.length === 1) inns.push({ batting: cur.batting === "HOME" ? "AWAY" : "HOME", runs: 0, wickets: 0, legalBalls: 0, extras: 0 });
+          if (inns.length === 1) inns.push(newInnings(cur.batting === "HOME" ? "AWAY" : "HOME"));
           else endCricket(s, r);
         } else if (e.kind === "SHOOTOUT" && e.side && s.phase === "SHOOTOUT") {
           // Super over decided by the scorer: value = 1 for the winner.
@@ -327,12 +364,12 @@ function summarise(r: Rules, s: MatchState): string {
 export function controlsFor(r: Rules): Array<{ kind: ScoreKind; label: string; value?: number; perSide: boolean; extra?: string; wicket?: boolean }> {
   switch (r.model) {
     case "SETS":
-      return [{ kind: "POINT", label: "Point", perSide: true }, { kind: "TIMEOUT", label: "Timeout", perSide: true }, { kind: "CARD", label: "Card", perSide: true }];
+      return [{ kind: "POINT", label: "Point", perSide: true }, { kind: "TIMEOUT", label: "Timeout", perSide: true }, { kind: "CARD", label: "Card", perSide: true }, ...(r.substitutionsAllowed ? [{ kind: "SUBSTITUTION" as const, label: "Sub", perSide: true }] : [])];
     case "PERIODS":
       return [
         ...(r.scoreValues ?? [1]).map((v) => ({ kind: "SCORE" as const, label: r.scoreValues && r.scoreValues.length > 1 ? `+${v}` : (r.scoreLabel ?? "Score"), value: v, perSide: true })),
         { kind: "FOUL", label: "Foul", perSide: true }, { kind: "CARD", label: "Card", perSide: true }, { kind: "TIMEOUT", label: "Timeout", perSide: true },
-        { kind: "SUBSTITUTION", label: "Sub", perSide: true }, { kind: "PERIOD_END", label: "End period", perSide: false },
+        ...(r.substitutionsAllowed ? [{ kind: "SUBSTITUTION" as const, label: "Sub", perSide: true }] : []), { kind: "PERIOD_END", label: "End period", perSide: false },
         { kind: "SHOOTOUT", label: "Shoot-out: scored", value: 1, perSide: true }, { kind: "SHOOTOUT", label: "Shoot-out: missed", value: 0, perSide: true },
       ];
     case "BOUT":

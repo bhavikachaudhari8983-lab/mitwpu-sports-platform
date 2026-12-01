@@ -3,7 +3,7 @@ import { route, ok, parseJson, clientIp } from "@/lib/api";
 import { requireStaffApi, staffActor } from "@/lib/rbac";
 import { STAFF_ROLES } from "@/lib/constants";
 import { ASSIGNABLE_ROLES } from "@/lib/permissions";
-import { changeBaseRole, createResetLink, inviteStaff, resendInvite, revokeSessions, setParticipantStatus, setStaffStatus } from "@/lib/accounts";
+import { changeBaseRole, createResetLink, inviteStaff, resendInvite, revokeSessions, setParticipantStatus, setStaffInstitution, setStaffStatus } from "@/lib/accounts";
 import { assignRole, revokeRole } from "@/lib/role-assignments";
 
 const id = z.string().min(1).max(64);
@@ -14,6 +14,7 @@ const schema = z.union([
   z.object({ op: z.literal("reset-link"), id }),
   z.object({ op: z.literal("status"), id, to: z.enum(["ACTIVE", "SUSPENDED", "DEACTIVATED"]), reason }),
   z.object({ op: z.literal("role"), id, role: z.enum(STAFF_ROLES), reason, sportId: z.string().optional(), institution: z.string().trim().max(150).optional() }),
+  z.object({ op: z.literal("institution"), id, institutionId: z.string().min(1).max(64).nullable() }),
   z.object({ op: z.literal("revoke-sessions"), id }),
   z.object({ op: z.literal("participant-status"), id, to: z.enum(["ACTIVE", "SUSPENDED"]), reason }),
   z.object({ op: z.literal("assign"), id, tournamentId: id, role: z.enum(ASSIGNABLE_ROLES), courtId: z.string().nullish(), teamId: z.string().nullish(), expiresAt: z.union([z.literal(""), z.null(), z.string().regex(/^\d{4}-\d{2}-\d{2}$/)]).optional(), note: z.string().trim().max(300).optional() }),
@@ -27,6 +28,9 @@ export const POST = route(async (req) => {
   const ip = clientIp(req);
   const input = await parseJson(req, schema);
   switch (input.op) {
+    case "institution":
+      await setStaffInstitution(input.id, input.institutionId, actor, ip);
+      return ok({ ok: true });
     case "invite": {
       const { user, link, expiresAt, emailed } = await inviteStaff(input, actor, ip);
       return ok({ id: user.id, link, expiresAt, emailed }, { status: 201 });

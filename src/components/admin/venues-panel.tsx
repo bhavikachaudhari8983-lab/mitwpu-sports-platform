@@ -9,8 +9,14 @@ import { Field, Input, fieldA11y } from "@/components/ui/field";
 import { StatusPill } from "@/components/ui/status-pill";
 import { useToast } from "@/components/ui/toast";
 import { api } from "@/lib/client-api";
+import { InlineAction } from "@/components/registrations/panels";
 
-export type VenueRow = { id: string; name: string; address: string | null; courts: Array<{ id: string; name: string; active: boolean; upcoming: number }> };
+export type VenueRow = {
+  id: string; name: string; address: string | null; courts: Array<{ id: string; name: string; active: boolean; upcoming: number }>;
+  type: string | null; capacity: number | null; sports: string[]; opensAt: string | null; closesAt: string | null;
+  unavailable: Array<{ id: string; court: string | null; when: string; reason: string }>;
+};
+export type VenueMeta = { types: Array<{ value: string; label: string }>; sports: Array<{ value: string; label: string }> };
 
 function useOp() {
   const router = useRouter();
@@ -55,7 +61,7 @@ function AddCourt({ venueId }: { venueId: string }) {
   );
 }
 
-export function VenuesPanel({ venues }: { venues: VenueRow[] }) {
+export function VenuesPanel({ venues, meta }: { venues: VenueRow[]; meta: VenueMeta }) {
   const { run, busy } = useOp();
   const [v, setV] = useState({ name: "", address: "" });
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -88,6 +94,39 @@ export function VenuesPanel({ venues }: { venues: VenueRow[] }) {
               </ul>
             )}
             <AddCourt venueId={ven.id} />
+            <div className="space-y-2 border-t border-border pt-4">
+              <h3 className="text-small font-semibold">Details used for scheduling</h3>
+              <p className="text-small text-muted">
+                Type: {meta.types.find((t) => t.value === ven.type)?.label ?? "not set"} · Capacity: {ven.capacity ?? "not set"} · Hours (IST): {ven.opensAt && ven.closesAt ? `${ven.opensAt}–${ven.closesAt}` : "not restricted"} · Sports:{" "}
+                {ven.sports.length ? ven.sports.map((id) => meta.sports.find((x) => x.value === id)?.label ?? "?").join(", ") : "any (not restricted)"}
+              </p>
+              <InlineAction endpoint="/api/admin/venues" body={{ op: "venue-details", venueId: ven.id }} label="Set venue details" done="Venue details saved" fields={[
+                { name: "type", label: "Venue type", type: "select", options: meta.types },
+                { name: "capacity", label: "Spectator capacity", type: "number" },
+                { name: "opensAt", label: "Opens (HH:MM, IST)", type: "text", hint: "Leave both times empty for no restriction" },
+                { name: "closesAt", label: "Closes (HH:MM, IST)", type: "text" },
+                { name: "sportIds", label: "Sports this venue is set up for (none ticked = any sport)", type: "multi", options: meta.sports },
+              ]} />
+            </div>
+            <div className="space-y-2 border-t border-border pt-4">
+              <h3 className="text-small font-semibold">Unavailable periods</h3>
+              {ven.unavailable.length === 0 ? <p className="text-small text-muted">None. Matches can be scheduled whenever the venue is open.</p> : (
+                <ul className="divide-y divide-border">
+                  {ven.unavailable.map((u) => (
+                    <li key={u.id} className="flex flex-wrap items-center justify-between gap-2 py-2 text-small">
+                      <span><strong>{u.court ?? "Whole venue"}</strong> · {u.when} · {u.reason}</span>
+                      <InlineAction endpoint="/api/admin/venues" body={{ op: "unavailable-remove", id: u.id }} label="Remove" done="Removed" variant="ghost" confirmText="Remove this unavailable period?" />
+                    </li>
+                  ))}
+                </ul>
+              )}
+              <InlineAction endpoint="/api/admin/venues" body={{ op: "unavailable-add", venueId: ven.id }} label="Mark unavailable" done="Saved. Fixtures already in that window are listed in the audit record and must be moved." fields={[
+                { name: "courtId", label: "Court", type: "select", options: [{ value: "", label: "Whole venue" }, ...ven.courts.map((c) => ({ value: c.id, label: c.name }))] },
+                { name: "startsAt", label: "From", type: "datetime", required: true },
+                { name: "endsAt", label: "Until", type: "datetime", required: true },
+                { name: "reason", label: "Reason (maintenance, other booking…)", type: "text", required: true },
+              ]} />
+            </div>
           </CardBody>
         </Card>
       ))}

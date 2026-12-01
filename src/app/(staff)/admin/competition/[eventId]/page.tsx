@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { isGlobalAdmin } from "@/lib/permissions";
 import { notFound } from "next/navigation";
 import { ArrowLeft, ExternalLink } from "lucide-react";
 import { requireTournamentPage } from "@/lib/rbac";
@@ -23,7 +24,7 @@ export default async function CompetitionEvent({ params }: { params: Promise<{ e
   const { eventId } = await params;
   const evScope = await prisma.event.findUnique({ where: { id: eventId }, select: { tournamentId: true } });
   // Organisers and venue coordinators of this event's tournament (or admins). Every action re-checks on the server.
-  await requireTournamentPage(["fixtures.manage", "schedule.manage", "certificates.issue"], evScope?.tournamentId ?? null, `/admin/competition/${eventId}`);
+  const me = await requireTournamentPage(["fixtures.manage", "schedule.manage", "certificates.issue"], evScope?.tournamentId ?? null, `/admin/competition/${eventId}`);
   const ev = await prisma.event.findUnique({ where: { id: eventId }, include: { sport: true, ageCategory: true } });
   if (!ev) notFound();
   const format = isFormat(ev.format) ? ev.format : null;
@@ -69,6 +70,7 @@ export default async function CompetitionEvent({ params }: { params: Promise<{ e
     referee: dutyOf(m.id, "REFEREE") ? { id: dutyOf(m.id, "REFEREE")!.staffId, name: dutyOf(m.id, "REFEREE")!.staff.name } : null,
   });
   const manage = {
+    canManageVenues: isGlobalAdmin(me),
     courts: courts.map((c) => ({ id: c.id, label: `${c.venue.name} · ${c.name}` })),
     officials: officials.map((o) => ({ id: o.id, label: `${o.name}${o.role === "OFFICIAL" ? "" : " (admin)"}` })),
     defaultMinutes,
@@ -82,8 +84,9 @@ export default async function CompetitionEvent({ params }: { params: Promise<{ e
 
   return (
     <div className="space-y-6">
-      <Link href="/admin/competition" className="-ml-2 inline-flex min-h-11 items-center gap-1 rounded-lg px-2 font-medium text-muted hover:text-fg">
-        <ArrowLeft className="size-4" aria-hidden /> Competition
+      {/* Back to where this user came from: the platform competition list for admins, the tournament for its staff. */}
+      <Link href={isGlobalAdmin(me) || !ev.tournamentId ? "/admin/competition" : `/admin/tournaments/${ev.tournamentId}/fixtures`} className="-ml-2 inline-flex min-h-11 items-center gap-1 rounded-lg px-2 font-medium text-muted hover:text-fg">
+        <ArrowLeft className="size-4" aria-hidden /> {isGlobalAdmin(me) || !ev.tournamentId ? "Competition" : "Tournament fixtures"}
       </Link>
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
@@ -96,6 +99,7 @@ export default async function CompetitionEvent({ params }: { params: Promise<{ e
             {ev.resultsFinal && <Badge tone="success">Results final</Badge>}
           </div>
         </div>
+        {ev.tournamentId && <Link href={`/admin/tournaments/${ev.tournamentId}/fixtures/${ev.id}`} className={buttonClass("primary", "md")}>Draw, readiness & publication</Link>}
         <Link href={`/events/${ev.id}`} target="_blank" className={buttonClass("outline", "md")}>
           Public page <ExternalLink className="size-4" aria-hidden />
         </Link>

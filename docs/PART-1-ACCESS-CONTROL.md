@@ -72,7 +72,7 @@ Status: **complete** (29 Nov 2026). Not committed or deployed yet. Part 2 not st
 
 ## 4. Database changes
 
-Migration `prisma/migrations/1_access_control` (Postgres) is **additive only**. In development, `prisma db push` applied the same changes.
+Migration `prisma/migrations/01_access_control` (Postgres) is **additive only**. In development, `prisma db push` applied the same changes.
 
 | Table | Change |
 |---|---|
@@ -186,7 +186,7 @@ The catalogue is code, not data: a database edit can't widen what a role can do.
 - `src/app/(staff)/admin/users/page.tsx`, `src/app/(staff)/admin/users/[id]/page.tsx`, `src/app/(staff)/account/page.tsx`
 - `src/app/(site)/staff/set-password/page.tsx`, `src/app/(site)/staff/forgot/page.tsx`
 - `src/components/admin/users-panels.tsx`
-- `prisma/migrations/1_access_control/migration.sql`
+- `prisma/migrations/01_access_control/migration.sql`
 - `tests/unit/access-control.test.ts`, `tests/e2e/access.mjs`, `tests/tour-access.mjs`
 - `docs/PART-1-ACCESS-CONTROL.md`
 
@@ -205,7 +205,7 @@ The catalogue is code, not data: a database edit can't widen what a role can do.
 - **Development** (`prisma/dev.db`): the schema was applied with `prisma db push`. The backfill (`npx tsx scripts/upgrade-tms.ts`) ran: there were 0 old tournament staff rows to copy and 0 switched-off accounts to mark.
 - **Test database** (`prisma/e2e.db`): rebuilt and seeded for each test run.
 - **Production (Supabase):** **not run.** It needs your go-ahead. The steps:
-  1. `npx prisma migrate deploy` applies `1_access_control`. It is additive only.
+  1. `npx prisma migrate deploy` applies `01_access_control`. It is additive only.
   2. `npx tsx scripts/upgrade-tms.ts` runs the backfill. It is safe to re-run.
 
 ## 11. Tests performed

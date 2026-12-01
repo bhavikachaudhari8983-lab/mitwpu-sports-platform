@@ -24,7 +24,7 @@ export function eventIneligibility(ev: EventRule, who: { gender: string | null; 
 export async function entryCounts(eventIds: string[], excludeStudentId?: string) {
   const rows = await prisma.registration.groupBy({
     by: ["eventId"],
-    where: { eventId: { in: eventIds }, student: ENTRY_HOLDER, ...(excludeStudentId ? { NOT: { studentId: excludeStudentId } } : {}) },
+    where: { eventId: { in: eventIds }, student: ENTRY_HOLDER, status: { notIn: ["REJECTED", "WITHDRAWN", "CANCELLED", "DISQUALIFIED", "WAITLISTED"] }, ...(excludeStudentId ? { NOT: { studentId: excludeStudentId } } : {}) },
     _count: { _all: true },
   });
   return new Map(rows.map((r) => [r.eventId, r._count._all]));
@@ -59,7 +59,8 @@ export async function validateRegistrations(
     if (valid.some((v) => v.eventId === ev.id)) return;
     const closed = opts.checkWindow === false ? null : registrationWindowProblem(ev.tournament);
     if (closed) return void (errors[key] = closed);
-    const why = eventIneligibility(ev, { gender: who.gender, dob: who.dob, cutoff: settings.ageCutoffDate });
+    // The tournament's own age cut-off (from its rules) when set; otherwise the platform-wide setting.
+    const why = eventIneligibility(ev, { gender: who.gender, dob: who.dob, cutoff: ev.tournament?.ageCutoffDate || settings.ageCutoffDate });
     if (why) return void (errors[key] = why);
     if (ev.maxEntries != null && (taken.get(ev.id) ?? 0) >= ev.maxEntries) return void (errors[key] = `${ev.name} is full (${ev.maxEntries} entries)`);
     let weightCategoryId: string | null = null;

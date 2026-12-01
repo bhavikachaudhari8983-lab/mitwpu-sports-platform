@@ -20,6 +20,8 @@ async function load(id: string) {
 async function setStatus(id: string, from: string, to: Status, actor: Actor, reason: string | null, extra: Record<string, unknown> = {}, ip?: string | null) {
   await prisma.student.update({ where: { id }, data: { status: to, statusReason: reason, ...extra } });
   await audit({ actor, action: "STATUS_CHANGED", studentId: id, summary: `Status ${from} → ${to}${reason ? `: ${reason}` : ""}`, details: reason ? { reason } : undefined, ip });
+  // Part 6: the desk's decision on the profile is evidence in every verification case of the athlete.
+  if (to !== "APPROVED") await (await import("./verification")).syncStudent(id, { actor }).catch((e) => console.error("[verification] sync failed", e));
 }
 
 /** Requirements an official must meet before marking someone VERIFIED (also shown in the UI). */

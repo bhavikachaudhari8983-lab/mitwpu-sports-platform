@@ -3,6 +3,8 @@ import { requireStaffPage } from "@/lib/rbac";
 import { prisma } from "@/lib/prisma";
 import { openTeamEvents } from "@/lib/team-registration";
 import { ENTRY_LABEL, type EntryStatus } from "@/lib/entries";
+import { myTeamsDashboard } from "@/lib/squad-management";
+import { TeamsDashboard } from "@/components/squads/teams-dashboard";
 import { PageHeader } from "@/components/ui/card";
 import { Alert } from "@/components/ui/badge";
 import { ManagerTeams } from "@/components/manager/manager-teams";
@@ -13,7 +15,7 @@ export const dynamic = "force-dynamic";
 /** Team managers: register and manage their institution's squads for open tournaments. */
 export default async function ManagerPage() {
   const me = await requireStaffPage(["TEAM_MANAGER"], "/manager");
-  const account = await prisma.staffUser.findUnique({ where: { id: me.id }, select: { institution: true } });
+  const account = await prisma.staffUser.findUnique({ where: { id: me.id }, select: { institution: true, institutionId: true } });
   if (!account?.institution) {
     return (
       <div className="space-y-6">
@@ -32,7 +34,10 @@ export default async function ManagerPage() {
   ]);
   return (
     <div className="space-y-6">
-      <PageHeader title="My teams" description={`Squads for ${account.institution}. Players must already be registered and approved (they give you their Sports ID).`} />
+      <PageHeader title="My teams" description={`Squads for ${account.institution}. Players need a submitted athlete profile from your institution (they give you their Sports ID); each must be verified before the team can be approved.`} />
+      <TeamsDashboard rows={await myTeamsDashboard({ type: "STAFF", id: me.id, name: me.name, role: me.role })} />
+      <h2 className="text-xl font-semibold">Register a team / quick squad view</h2>
+      {!account.institutionId && <Alert tone="warning" title="Account not linked to the institution registry">Your account names an institution but isn’t linked to its registry record, so team registration is closed to you. Ask the organiser to link it.</Alert>}
       <ManagerTeams
         events={events.map((e) => ({ id: e.id, label: `${e.tournament?.name ?? ""} · ${e.sport.name} · ${e.name}`, min: e.rosterMin, max: e.rosterMax }))}
         teams={teams.map((t) => ({

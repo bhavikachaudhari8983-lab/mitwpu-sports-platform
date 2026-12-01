@@ -21,9 +21,9 @@ export async function publicTournament(slug: string, viewer: { role?: string; is
   const notice = await lifecycleNotice(t.id, stage);
   const [events, matches, changes, announcements] = await Promise.all([
     prisma.event.findMany({ where: { tournamentId: t.id, active: true }, include: { sport: true }, orderBy: [{ sport: { name: "asc" } }, { name: "asc" }] }),
-    prisma.match.findMany({ where: { event: { tournamentId: t.id }, bye: false }, include: { event: { include: { sport: true } }, court: { include: { venue: true } }, ...sides }, orderBy: [{ scheduledAt: "asc" }, { round: "asc" }, { slot: "asc" }] }),
-    prisma.scheduleChange.findMany({ where: { match: { event: { tournamentId: t.id } }, kind: { not: "SCHEDULED" } }, include: { match: { include: { event: true } } }, orderBy: { createdAt: "desc" }, take: 15 }),
-    prisma.announcement.findMany({ where: { audience: "EVERYONE", OR: [{ eventId: null }, { event: { tournamentId: t.id } }] }, orderBy: { createdAt: "desc" }, take: 5 }),
+    prisma.match.findMany({ where: { event: { tournamentId: t.id }, bye: false, publishedAt: { not: null } }, include: { event: { include: { sport: true } }, court: { include: { venue: true } }, ...sides }, orderBy: [{ scheduledAt: "asc" }, { round: "asc" }, { slot: "asc" }] }),
+    prisma.scheduleChange.findMany({ where: { match: { event: { tournamentId: t.id }, publishedAt: { not: null } }, kind: { not: "SCHEDULED" }, createdAt: { gt: new Date(0) } }, include: { match: { include: { event: true } } }, orderBy: { createdAt: "desc" }, take: 15 }),
+    prisma.announcement.findMany({ where: { audience: "EVERYONE", AND: [{ OR: [{ tournamentId: t.id }, { tournamentId: null, event: { tournamentId: t.id } }] }, { OR: [{ status: "PUBLISHED" }, { status: "SCHEDULED", publishAt: { lte: new Date() } }] }] }, orderBy: { createdAt: "desc" }, take: 5 }),
   ]);
   const view = (m: (typeof matches)[number]) => {
     const pub = isPublishable(m.resultStatus);
@@ -56,7 +56,7 @@ export async function publicTournamentList(viewer: { role?: string; isOurUnivers
 }
 
 /** Public notice for a paused, postponed or cancelled tournament (the reason given, never internal notes). */
-async function lifecycleNotice(tournamentId: string, stage: string): Promise<{ kind: string; text: string } | null> {
+export async function lifecycleNotice(tournamentId: string, stage: string): Promise<{ kind: string; text: string } | null> {
   if (!["SUSPENDED", "POSTPONED", "CANCELLED"].includes(stage)) return null;
   const last = await prisma.tournamentStatusChange.findFirst({ where: { tournamentId, toStatus: stage }, orderBy: { createdAt: "desc" } });
   const what = stage === "SUSPENDED" ? "paused" : stage === "POSTPONED" ? "postponed" : "cancelled";

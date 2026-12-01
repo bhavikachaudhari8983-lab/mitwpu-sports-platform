@@ -137,23 +137,24 @@ model Student {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  documents        Document[]
-  registrations    Registration[]
-  checks           VerificationCheck[]
-  measurements     Measurement[]
-  weighIns         WeighIn[]
-  deletionRequests DeletionRequest[]
-  notifications    Notification[]
-  dobCorrections   DobCorrection[]
-  ageConcerns      AgeConcern[]
-  changeRequests   EventChangeRequest[]
-  reviewLock       ReviewLock?
-  teamMembers      TeamMember[]
-  captainOf        Team[]               @relation("captain")
-  homeMatches      Match[]              @relation("homeStudent")
-  awayMatches      Match[]              @relation("awayStudent")
-  placings         Placing[]
-  certificates     Certificate[]
+  documents         Document[]
+  registrations     Registration[]
+  checks            VerificationCheck[]
+  measurements      Measurement[]
+  weighIns          WeighIn[]
+  deletionRequests  DeletionRequest[]
+  notifications     Notification[]
+  dobCorrections    DobCorrection[]
+  ageConcerns       AgeConcern[]
+  changeRequests    EventChangeRequest[]
+  reviewLock        ReviewLock?
+  teamMembers       TeamMember[]
+  captainOf         Team[]               @relation("captain")
+  homeMatches       Match[]              @relation("homeStudent")
+  awayMatches       Match[]              @relation("awayStudent")
+  placings          Placing[]
+  certificates      Certificate[]
+  verificationCases VerificationCase[]
 
   @@index([status])
   @@index([studentType])
@@ -255,6 +256,9 @@ model Event {
   groupCount         Int? // GROUPS_KNOCKOUT
   qualifiersPerGroup Int? // GROUPS_KNOCKOUT
   swissRounds        Int? // SWISS
+  /// Part 8 format options as JSON (validated in src/lib/draws.ts): encounters, thirdPlaceMatch, bestThirdPlaces,
+  /// allowUnequalGroups, groupNames, roundNames, separateInstitutions, laneCount. null = defaults.
+  formatOptions      String?
   active             Boolean      @default(true)
   createdAt          DateTime     @default(now())
 
@@ -266,6 +270,9 @@ model Event {
   matches            Match[]
   placings           Placing[]
   certificates       Certificate[]
+  draws              Draw[]
+  readinessOverrides ReadinessOverride[]
+  heats              Heat[]
   announcements      Announcement[]
 
   @@index([tournamentId])
@@ -299,16 +306,46 @@ model Registration {
   event            Event           @relation(fields: [eventId], references: [id], onDelete: Cascade)
   weightCategoryId String?
   weightCategory   WeightCategory? @relation(fields: [weightCategoryId], references: [id], onDelete: SetNull)
-  /// Entry status: SUBMITTED | PENDING_VERIFICATION | APPROVED | REJECTED | INCOMPLETE | WAITLISTED | WITHDRAWN | DISQUALIFIED
-  status           String          @default("SUBMITTED")
+  /// Registration status (see REG_STATUSES in registration-workflow.ts): DRAFT | STARTED | SUBMITTED | PENDING_REVIEW |
+  /// PENDING_DOCUMENTS | CORRECTION_REQUESTED | RESUBMITTED | APPROVED | REJECTED | WAITLISTED | WITHDRAWN | CANCELLED,
+  /// plus DISQUALIFIED (competition). Changed only through the workflow service, which records every move.
+  status           String          @default("DRAFT")
   statusReason     String?
   /// Unique registration number, e.g. REG-26-4K7Q2M
   regNumber        String?         @unique
   seed             Int? // seeding position, set by the organiser
   feePaid          Boolean         @default(false)
   createdAt        DateTime        @default(now())
+  updatedAt        DateTime        @default(now()) @updatedAt
+
+  // Part 5: registration management
+  tournamentId          String?
+  tournament            Tournament?  @relation("tournamentEntries", fields: [tournamentId], references: [id], onDelete: Restrict)
+  /// INDIVIDUAL (the athlete registered) | DELEGATION (entered by the institution's representative)
+  type                  String       @default("INDIVIDUAL")
+  /// Institution the athlete represents in this entry: copied from the athlete's record on the server, never from the browser.
+  institutionId         String?
+  institution           Institution? @relation("institutionEntries", fields: [institutionId], references: [id], onDelete: SetNull)
+  delegationId          String?
+  delegation            Delegation?  @relation("delegationEntries", fields: [delegationId], references: [id], onDelete: SetNull)
+  createdById           String? // staff account that entered it (institution representative); null = the athlete
+  submittedAt           DateTime?
+  late                  Boolean      @default(false) // submitted in the late-registration window
+  configVersion         Int? // published settings version the submission was checked against
+  reviewerId            String?
+  priority              Int          @default(0) // review priority (higher first)
+  waitlistedAt          DateTime?
+  waitlistPriority      Int          @default(0)
+  waitlistExpiresAt     DateTime?
+  withdrawalRequestedAt DateTime?
+  withdrawalReason      String?
+  closedAt              DateTime? // withdrawn / cancelled / rejected
+  closedById            String?
 
   @@unique([studentId, eventId])
+  @@index([tournamentId, status])
+  @@index([institutionId])
+  @@index([delegationId])
 }
 
 /// A locked DOB only changes when a SECOND admin approves the correction (maker–checker).
@@ -497,40 +534,85 @@ model School {
 
 /// A squad entered in one team event. Members must be APPROVED and registered for that event.
 model Team {
-  id            String               @id @default(cuid())
-  eventId       String
-  event         Event                @relation(fields: [eventId], references: [id], onDelete: Cascade)
-  name          String
-  shortName     String // scoreboards, max 5 chars
+  id                      String               @id @default(cuid())
+  eventId                 String
+  event                   Event                @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  name                    String
+  shortName               String // scoreboards, max 5 chars
   // Who it represents: a school of the host university, or a college (outside institution), or the host university itself.
-  schoolId      String?
-  school        School?              @relation(fields: [schoolId], references: [id], onDelete: SetNull)
-  collegeName   String?
+  schoolId                String?
+  school                  School?              @relation(fields: [schoolId], references: [id], onDelete: SetNull)
+  collegeName             String?
   /// Institution record the team represents (set by the mapping or when created; `collegeName` text is kept).
-  institutionId String?
-  institution   Institution?         @relation(fields: [institutionId], references: [id], onDelete: SetNull)
-  captainId     String?
-  captain       Student?             @relation("captain", fields: [captainId], references: [id], onDelete: SetNull)
-  lockedAt      DateTime? // roster frozen for the event
+  institutionId           String?
+  institution             Institution?         @relation(fields: [institutionId], references: [id], onDelete: SetNull)
+  captainId               String?
+  captain                 Student?             @relation("captain", fields: [captainId], references: [id], onDelete: SetNull)
+  lockedAt                DateTime? // roster frozen for the event
   /// Team manager (a TEAM_MANAGER staff account of the team's institution) who registered the squad.
-  managerId     String?
-  manager       StaffUser?           @relation("teamManager", fields: [managerId], references: [id], onDelete: SetNull)
-  coachName     String?
-  contactPhone  String?
-  /// Same statuses as a registration entry.
-  status        String               @default("APPROVED")
-  statusReason  String?
-  regNumber     String?              @unique
-  seed          Int?
-  group         String? // group label in GROUPS_KNOCKOUT, e.g. "A"
-  replacements  ReplacementRequest[]
-  createdAt     DateTime             @default(now())
-  members       TeamMember[]
-  homeMatches   Match[]              @relation("homeTeam")
-  awayMatches   Match[]              @relation("awayTeam")
-  placings      Placing[]
+  managerId               String?
+  manager                 StaffUser?           @relation("teamManager", fields: [managerId], references: [id], onDelete: SetNull)
+  coachName               String?
+  contactPhone            String?
+  /// Same statuses as a registration entry (registration-workflow.ts).
+  status                  String               @default("APPROVED")
+  statusReason            String?
+  regNumber               String?              @unique
+  seed                    Int?
+  group                   String? // group label in GROUPS_KNOCKOUT, e.g. "A"
+  replacements            ReplacementRequest[]
+  createdAt               DateTime             @default(now())
+  updatedAt               DateTime             @default(now()) @updatedAt
+  // Part 5: registration management
+  tournamentId            String?
+  tournament              Tournament?          @relation("tournamentTeams", fields: [tournamentId], references: [id], onDelete: Restrict)
+  delegationId            String?
+  delegation              Delegation?          @relation("delegationTeams", fields: [delegationId], references: [id], onDelete: SetNull)
+  createdById             String? // staff account that registered it
+  submittedAt             DateTime?
+  late                    Boolean              @default(false)
+  configVersion           Int?
+  reviewerId              String?
+  priority                Int                  @default(0)
+  waitlistedAt            DateTime?
+  waitlistPriority        Int                  @default(0)
+  waitlistExpiresAt       DateTime?
+  withdrawalRequestedAt   DateTime?
+  withdrawalReason        String?
+  closedAt                DateTime?
+  closedById              String?
+  // Part 7: squad management
+  viceCaptainId           String?
+  description             String?
+  logoKey                 String? // private storage key of the team logo / photo (served through /api/team-logo)
+  logoMime                String?
+  /// NOT_STARTED | DRAFT | INCOMPLETE | READY | SUBMITTED | PENDING_REVIEW | CORRECTION_REQUESTED | RESUBMITTED |
+  /// APPROVED | REJECTED | LOCKED | WITHDRAWN (squad-management.ts); separate from the registration status above.
+  squadStatus             String               @default("NOT_STARTED")
+  squadVersion            Int                  @default(0)
+  squadSubmittedAt        DateTime?
+  squadApprovedAt         DateTime?
+  squadApprovedById       String?
+  squadLockedById         String?
+  squadCorrection         String?
+  squadCorrectionDeadline DateTime?
+  /// Set when a player's eligibility changes after the squad was approved: the organiser reviews it again.
+  squadReviewNeeded       Boolean              @default(false)
+  squadReviewReason       String?
+  /// Out of the competition (set by the organiser now; by results in later modules). Kept, never deleted.
+  eliminatedAt            DateTime?
+  eliminatedReason        String?
+  squadEvents             SquadEvent[]
+  squadVersions           SquadVersion[]
+  members                 TeamMember[]
+  homeMatches             Match[]              @relation("homeTeam")
+  awayMatches             Match[]              @relation("awayTeam")
+  placings                Placing[]
 
   @@unique([eventId, name])
+  @@index([tournamentId, status])
+  @@index([institutionId])
+  @@index([delegationId])
 }
 
 model TeamMember {
@@ -540,7 +622,11 @@ model TeamMember {
   studentId String
   student   Student  @relation(fields: [studentId], references: [id], onDelete: Cascade)
   shirt     Int?
-  role      String   @default("PLAYER") // PLAYER | SUBSTITUTE | CAPTAIN
+  role      String   @default("PLAYER") // PLAYER | SUBSTITUTE | CAPTAIN (older screens)
+  /// Part 7: place in the squad — SQUAD (not placed yet) | STARTER | BENCH | SUBSTITUTE | RESERVE
+  squadRole String   @default("SQUAD")
+  position  String?
+  addedById String?
   createdAt DateTime @default(now())
 
   @@unique([teamId, studentId])
@@ -548,39 +634,39 @@ model TeamMember {
 
 /// One fixture. Sides are teams (team events) or athletes (individual head-to-head events).
 model Match {
-  id               String           @id @default(cuid())
+  id               String              @id @default(cuid())
   eventId          String
-  event            Event            @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  event            Event               @relation(fields: [eventId], references: [id], onDelete: Cascade)
   division         String? // weight class for combat sports, e.g. "−74 kg"
   round            Int // 1-based; knockout: 1 = first round
   roundLabel       String // "Matchday 2", "Semi-final"
   slot             Int // position inside the round
   homeTeamId       String?
-  homeTeam         Team?            @relation("homeTeam", fields: [homeTeamId], references: [id], onDelete: SetNull)
+  homeTeam         Team?               @relation("homeTeam", fields: [homeTeamId], references: [id], onDelete: SetNull)
   awayTeamId       String?
-  awayTeam         Team?            @relation("awayTeam", fields: [awayTeamId], references: [id], onDelete: SetNull)
+  awayTeam         Team?               @relation("awayTeam", fields: [awayTeamId], references: [id], onDelete: SetNull)
   homeStudentId    String?
-  homeStudent      Student?         @relation("homeStudent", fields: [homeStudentId], references: [id], onDelete: SetNull)
+  homeStudent      Student?            @relation("homeStudent", fields: [homeStudentId], references: [id], onDelete: SetNull)
   awayStudentId    String?
-  awayStudent      Student?         @relation("awayStudent", fields: [awayStudentId], references: [id], onDelete: SetNull)
+  awayStudent      Student?            @relation("awayStudent", fields: [awayStudentId], references: [id], onDelete: SetNull)
   homeScore        Int?
   awayScore        Int?
   homeTiebreak     Int? // penalties / super over
   awayTiebreak     Int?
-  status           String           @default("SCHEDULED") // SCHEDULED | LIVE | COMPLETED | WALKOVER | POSTPONED | CANCELLED
+  status           String              @default("SCHEDULED") // SCHEDULED | LIVE | COMPLETED | WALKOVER | POSTPONED | CANCELLED
   statusReason     String? // why a match was postponed or cancelled (shown publicly)
   courtId          String?
-  court            Court?           @relation(fields: [courtId], references: [id], onDelete: SetNull)
+  court            Court?              @relation(fields: [courtId], references: [id], onDelete: SetNull)
   durationMin      Int? // planned length incl. changeover; used for clash checks (default from the event format)
   winner           String? // HOME | AWAY | DRAW
   scheduledAt      DateTime?
   venue            String?
   nextMatchId      String? // knockout: the winner moves here
   nextSide         String? // HOME | AWAY
-  bye              Boolean          @default(false)
+  bye              Boolean             @default(false)
   scoredByName     String?
   /// NONE | LIVE | PENDING_CONFIRMATION | CONFIRMED | UNDER_REVIEW | DISPUTED | CORRECTED. Disputed results are never published.
-  resultStatus     String           @default("NONE")
+  resultStatus     String              @default("NONE")
   matchNumber      Int? // printed match number within the event
   group            String? // group label (GROUPS_KNOCKOUT / league groups)
   bracket          String? // MAIN | WINNERS | LOSERS | FINAL | THIRD_PLACE
@@ -597,13 +683,36 @@ model Match {
   refereeNotes     String?
   disputes         Dispute[]
   attendance       Attendance[]
-  updatedAt        DateTime         @updatedAt
-  createdAt        DateTime         @default(now())
+  updatedAt        DateTime            @updatedAt
+  createdAt        DateTime            @default(now())
   scoreEvents      ScoreEvent[]
   officials        MatchOfficial[]
   scheduleChanges  ScheduleChange[]
+  /// Part 8: the draw this fixture came from (null for fixtures created before draws were recorded).
+  drawId           String?
+  draw             Draw?               @relation(fields: [drawId], references: [id], onDelete: SetNull)
+  stage            String? // GROUP | KNOCKOUT | LEAGUE | SWISS
+  /// Only published fixtures are shown publicly and to teams/athletes. Never cleared once set (changes keep history).
+  publishedAt      DateTime?
+  publishedById    String?
+  notes            String? // organiser notes (staff only)
+  createdById      String?
+  /// Part 9: match-operation status (state machine in src/lib/match-ops.ts). `status` above is kept in step with it.
+  /// SCHEDULED | CHECK_IN_OPEN | AWAITING_TEAM_SHEETS | AWAITING_OFFICIALS | READY | IN_PROGRESS | PERIOD_BREAK | PAUSED |
+  /// SUSPENDED | COMPLETED | RESULT_PENDING_REVIEW | RESULT_APPROVED | DISPUTED | POSTPONED | CANCELLED | WALKOVER
+  opStatus         String              @default("SCHEDULED")
+  opStatusReason   String?
+  reminderSentAt   DateTime? // "match approaching" notice sent (once)
+  opChanges        MatchStatusChange[]
+  teamSheets       MatchTeamSheet[]
+  substitutions    MatchSubstitution[]
+  incidents        MatchIncident[]
+  results          MatchResult[]
+  corrections      ResultCorrection[]
+  syncConflicts    SyncConflict[]
 
   @@index([eventId, round])
+  @@index([drawId])
   @@index([courtId, scheduledAt])
 }
 
@@ -626,6 +735,11 @@ model ScoreEvent {
   seq        Int? // per-device sequence number, to detect gaps and duplicates after offline sync
   /// Undo never deletes: a correction is a new event that reverses this id.
   reversesId String?
+  /// Part 9: player involved (scorer, carded player…), match clock at the event, correction reason, where it came from
+  studentId  String?
+  clockMs    Int?
+  reason     String?
+  source     String   @default("DEVICE") // DEVICE | WEB | RESOLUTION | CORRECTION | IMPORT
   createdAt  DateTime @default(now())
 
   @@index([matchId, at])
@@ -678,27 +792,74 @@ model Certificate {
 
 /// Notice to a role or to one event's athletes. Delivered in-app, and by SMS/WhatsApp when the mock channels are on.
 model Announcement {
-  id            String   @id @default(cuid())
-  title         String
-  body          String
-  audience      String // EVERYONE | ATHLETES | EVENT | CAPTAINS | OFFICIALS | COACHES | MEDICAL
-  eventId       String?
-  event         Event?   @relation(fields: [eventId], references: [id], onDelete: Cascade)
-  channels      String   @default("IN_APP") // comma-separated: IN_APP,SMS,WHATSAPP
-  recipients    Int      @default(0)
-  createdById   String
-  createdByName String
-  createdAt     DateTime @default(now())
+  id             String                 @id @default(cuid())
+  title          String
+  body           String
+  audience       String // EVERYONE | ATHLETES | EVENT | CAPTAINS | OFFICIALS | COACHES | MEDICAL
+  eventId        String?
+  event          Event?                 @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  channels       String                 @default("IN_APP") // comma-separated: IN_APP,SMS,WHATSAPP
+  recipients     Int                    @default(0)
+  createdById    String
+  createdByName  String
+  createdAt      DateTime               @default(now())
+  /// Part 10: tournament announcements on the public portal. Older role-targeted notices have no tournament and stay
+  /// PUBLISHED (they were sent when created).
+  tournamentId   String?
+  tournament     Tournament?            @relation(fields: [tournamentId], references: [id], onDelete: Cascade)
+  /// DRAFT | SCHEDULED | PUBLISHED | UNPUBLISHED
+  status         String                 @default("PUBLISHED")
+  /// GENERAL | SCHEDULE | VENUE | REGISTRATION | POSTPONEMENT | NOTICE
+  category       String                 @default("GENERAL")
+  /// NORMAL | IMPORTANT | URGENT
+  priority       String                 @default("NORMAL")
+  publishAt      DateTime? // scheduled publication
+  publishedAt    DateTime?
+  updatedAt      DateTime?              @updatedAt
+  updatedById    String?
+  updatedByName  String?
+  attachmentKey  String?
+  attachmentMime String?
+  attachmentName String?
+  revisions      AnnouncementRevision[]
 
   @@index([createdAt])
+  @@index([tournamentId, status])
+}
+
+/// Every edit and publication change of an announcement (never edited).
+model AnnouncementRevision {
+  id             String       @id @default(cuid())
+  announcementId String
+  announcement   Announcement @relation(fields: [announcementId], references: [id], onDelete: Cascade)
+  action         String // CREATED | EDITED | PUBLISHED | SCHEDULED | UNPUBLISHED | ATTACHMENT
+  title          String
+  body           String
+  status         String
+  actorId        String
+  actorName      String
+  createdAt      DateTime     @default(now())
+
+  @@index([announcementId, createdAt])
+}
+
+/// Part 10: earlier public addresses of a tournament. Old links redirect to the current slug.
+model TournamentSlug {
+  id           String     @id @default(cuid())
+  slug         String     @unique
+  tournamentId String
+  tournament   Tournament @relation(fields: [tournamentId], references: [id], onDelete: Cascade)
+  createdAt    DateTime   @default(now())
+
+  @@index([tournamentId])
 }
 
 /// A competition such as "Hoop It Up 2027" or "Sports Summit 2027". Groups events, sets the registration window, and
 /// keeps past seasons as history.
 model Tournament {
-  id                    String                   @id @default(cuid())
+  id                    String                      @id @default(cuid())
   name                  String
-  slug                  String                   @unique
+  slug                  String                      @unique
   season                String // e.g. "2026-27"
   startDate             String? // YYYY-MM-DD
   endDate               String? // YYYY-MM-DD
@@ -708,21 +869,21 @@ model Tournament {
   /// Lifecycle stage, see src/lib/tournament-lifecycle.ts. Main path: DRAFT → PUBLISHED → REGISTRATION_OPEN →
   /// REGISTRATION_CLOSED → VERIFICATION → PARTICIPANTS_CONFIRMED → FIXTURES_GENERATED → TOURNAMENT_IN_PROGRESS →
   /// COMPLETED → RESULTS_VERIFIED → CERTIFICATES_ISSUED → ARCHIVED. Side states: SUSPENDED, POSTPONED, CANCELLED.
-  status                String                   @default("DRAFT")
+  status                String                      @default("DRAFT")
   /// Stage to return to when a SUSPENDED or POSTPONED tournament resumes.
   resumeStatus          String?
-  /// Who may enter: INTERNAL (host university's own students), INTER_UNIVERSITY (students of invited/any universities),
-  /// AIU (an AIU inter-university tournament: AIU Student ID and university approval required).
-  scope                 String                   @default("INTERNAL")
+  /// Participation scope (see PARTICIPATION_SCOPES in tournament-settings.ts): INTERNAL, INTER_COLLEGE, INTER_UNIVERSITY,
+  /// OPEN, INVITATIONAL, NATIONAL, INTERNATIONAL, OTHER. Independent of governing body, host and format.
+  scope                 String                      @default("INTERNAL")
   /// The organising (host) institution. Defaults to the platform's own university; set for tournaments run with/for others.
   hostInstitution       String?
   hostInstitutionId     String?
-  hostInstitutionRef    Institution?             @relation("hostedTournaments", fields: [hostInstitutionId], references: [id], onDelete: SetNull)
+  hostInstitutionRef    Institution?                @relation("hostedTournaments", fields: [hostInstitutionId], references: [id], onDelete: SetNull)
   invitations           TournamentInvitation[]
   delegations           Delegation[]
   description           String?
   venueText             String? // public: main venue(s) in words
-  timezone              String                   @default("Asia/Kolkata")
+  timezone              String                      @default("Asia/Kolkata")
   rulesText             String? // public: general rules
   termsText             String? // public: terms and conditions
   withdrawalPolicy      String? // public
@@ -737,30 +898,30 @@ model Tournament {
   requiredDocs          String?
   /// Entry fee in rupees (0 or null = free). Payment is recorded manually until a gateway is connected.
   entryFee              Int?
-  /// Age is computed on this date (AIU: 1 July of the session). YYYY-MM-DD.
+  /// Default age cut-off date for this tournament (YYYY-MM-DD), as stated in its own rules. Age criteria may set their own.
   ageCutoffDate         String?
   // ---- Part 3: identity & classification (each field independent of the others)
   shortName             String?
   /// Unique reference, e.g. "MWS-2027-HOOP". Generated when missing; editable by organisers.
-  code                  String?                  @unique
+  code                  String?                     @unique
   /// See TOURNAMENT_CATEGORIES in tournament-workflows.ts (CHAMPIONSHIP, LEAGUE, INVITATIONAL, …)
   category              String?
   /// INDIVIDUAL | TEAM | MIXED
   competitionType       String?
-  /// Governing / sanctioning body, free text (e.g. "AIU"); null = none
+  /// Legacy free-text governing body (Part 3). Governing bodies are now linked records (TournamentGoverningBody).
   governingBody         String?
   /// Planned overall format in words (each event still has its own format)
   formatSummary         String?
   edition               String? // e.g. "5th edition" or "2027"
   /// PRIVATE | INTERNAL | PUBLIC | INVITATION_ONLY (see tournament-workflows.ts)
-  visibility            String                   @default("PUBLIC")
+  visibility            String                      @default("PUBLIC")
   /// Workflow switches: approval stage before publishing; registration stages (off for e.g. invitational with fixed squads)
-  requiresApproval      Boolean                  @default(false)
-  hasRegistration       Boolean                  @default(true)
+  requiresApproval      Boolean                     @default(false)
+  hasRegistration       Boolean                     @default(true)
   participantLimit      Int?
   teamLimit             Int?
   /// Creation wizard: last completed step (0 = not started); drafts can be resumed
-  wizardStep            Int                      @default(0)
+  wizardStep            Int                         @default(0)
   createdById           String?
   /// Assigned approval reviewer (a platform administrator), when approval is required
   reviewerId            String?
@@ -776,15 +937,32 @@ model Tournament {
   bannerKey             String?
   bannerMime            String?
   sports                TournamentSport[]
+  settings              TournamentSettings?
+  governingBodies       TournamentGoverningBody[]
+  rulebooks             TournamentRulebook[]
+  rules                 TournamentRule[]
+  criteria              TournamentCriterion[]
+  requirements          TournamentRequirement[]
+  deadlines             TournamentDeadline[]
+  configRevisions       TournamentConfigRevision[]
+  institutionRoles      TournamentInstitutionRole[]
   venues                TournamentVenue[]
   activities            TournamentActivity[]
   postponements         TournamentPostponement[]
   reviews               TournamentReview[]
-  createdAt             DateTime                 @default(now())
-  updatedAt             DateTime                 @updatedAt
+  createdAt             DateTime                    @default(now())
+  updatedAt             DateTime                    @updatedAt
+  /// Incremented inside every capacity-checked registration transaction: the row lock serialises concurrent attempts.
+  registrationSeq       Int                         @default(0)
+  entries               Registration[]              @relation("tournamentEntries")
+  registeredTeams       Team[]                      @relation("tournamentTeams")
+  formFields            RegistrationFormField[]
+  verificationCases     VerificationCase[]
   events                Event[]
   statusChanges         TournamentStatusChange[]
   staff                 TournamentStaff[]
+  announcements         Announcement[]
+  oldSlugs              TournamentSlug[]
 
   @@index([status])
   @@index([season])
@@ -842,6 +1020,8 @@ model Notification {
   emailError   String?
   matchId      String? // related match (schedule change, match call, result)
   tournamentId String?
+  /// Part 9: one notice per person per event (e.g. "match:<id>:started"); repeats are skipped
+  dedupeKey    String?
   deliveries   NotificationDelivery[]
   createdAt    DateTime               @default(now())
 
@@ -850,12 +1030,35 @@ model Notification {
 
 /// A place where matches are played, e.g. "Dronacharya Sports Complex".
 model Venue {
-  id        String   @id @default(cuid())
-  name      String   @unique
-  address   String?
-  active    Boolean  @default(true)
-  createdAt DateTime @default(now())
-  courts    Court[]
+  id             String                @id @default(cuid())
+  name           String                @unique
+  address        String?
+  active         Boolean               @default(true)
+  createdAt      DateTime              @default(now())
+  /// Part 8: INDOOR_HALL | OUTDOOR_FIELD | COURT | POOL | TRACK | GROUND | OTHER (null = not described)
+  type           String?
+  capacity       Int? // spectators
+  /// JSON array of sport ids played here. null = any sport (not restricted).
+  sports         String?
+  opensAt        String? // "08:00" (IST); matches must start and end inside opening hours when set
+  closesAt       String? // "21:00"
+  courts         Court[]
+  unavailability VenueUnavailability[]
+}
+
+/// A period a venue (or one court) can't be used: maintenance, another booking, an exam. Matches are refused there.
+model VenueUnavailability {
+  id          String   @id @default(cuid())
+  venueId     String
+  venue       Venue    @relation(fields: [venueId], references: [id], onDelete: Cascade)
+  courtId     String? // null = the whole venue
+  startsAt    DateTime
+  endsAt      DateTime
+  reason      String
+  createdById String
+  createdAt   DateTime @default(now())
+
+  @@index([venueId, startsAt])
 }
 
 /// A court, field, pool or hall inside a venue. Matches are scheduled onto courts, and two matches can't overlap on one.
@@ -879,9 +1082,16 @@ model MatchOfficial {
   match        Match     @relation(fields: [matchId], references: [id], onDelete: Cascade)
   staffId      String
   staff        StaffUser @relation(fields: [staffId], references: [id], onDelete: Cascade)
-  duty         String // SCOREKEEPER | REFEREE
+  duty         String // SCOREKEEPER | REFEREE | UMPIRE | CHIEF_REFEREE | ASSISTANT_REFEREE | TIMEKEEPER | LINE_JUDGE | MATCH_SUPERVISOR | TECHNICAL_OFFICIAL | MATCH_ADMINISTRATOR | OTHER
   assignedById String
   createdAt    DateTime  @default(now())
+  /// Part 9: ASSIGNED | CONFIRMED | DECLINED | REPLACED | REMOVED. Replaced / removed rows are kept as history.
+  status       String    @default("ASSIGNED")
+  respondedAt  DateTime?
+  notes        String?
+  endedAt      DateTime?
+  endedById    String?
+  endReason    String?
 
   @@unique([matchId, staffId, duty])
   @@index([staffId])
@@ -912,8 +1122,10 @@ model RegistrationHistory {
   fromStatus     String
   toStatus       String
   reason         String?
+  notes          String?
   actorId        String?
   actorName      String
+  actorType      String   @default("STAFF") // STAFF | STUDENT | SYSTEM
   createdAt      DateTime @default(now())
 
   @@index([registrationId])
@@ -937,35 +1149,59 @@ model VerificationDecision {
 
 /// A request to replace a player in a locked squad. The organiser approves or rejects it.
 model ReplacementRequest {
-  id           String    @id @default(cuid())
-  teamId       String
-  team         Team      @relation(fields: [teamId], references: [id], onDelete: Cascade)
-  outStudentId String
-  inStudentId  String
-  reason       String
-  status       String    @default("PENDING") // PENDING | APPROVED | REJECTED
-  decidedById  String?
-  decidedAt    DateTime?
-  decisionNote String?
-  requestedBy  String
-  createdAt    DateTime  @default(now())
+  id                   String    @id @default(cuid())
+  teamId               String
+  team                 Team      @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  outStudentId         String
+  inStudentId          String
+  reason               String
+  /// DRAFT | SUBMITTED | PENDING_REVIEW | APPROVED | REJECTED | CORRECTION_REQUESTED | WITHDRAWN (older rows: PENDING)
+  status               String    @default("PENDING_REVIEW")
+  reasonCategory       String    @default("OTHER") // INJURY | ILLNESS | UNAVAILABLE | INCORRECT_REGISTRATION | WITHDRAWAL | ELIGIBILITY | OTHER
+  requestedById        String?
+  documentId           String? // supporting file (a RegistrationDocument of the team)
+  squadStatusAtRequest String?
+  infoRequest          String? // organiser's question (correction required)
+  respondedAt          DateTime?
+  submittedAt          DateTime?
+  updatedAt            DateTime  @default(now()) @updatedAt
+  decidedById          String?
+  decidedAt            DateTime?
+  decisionNote         String?
+  requestedBy          String
+  createdAt            DateTime  @default(now())
 
   @@index([teamId])
 }
 
 /// A protest against a match result. While open, the result is DISPUTED and not published.
 model Dispute {
-  id           String    @id @default(cuid())
-  matchId      String
-  match        Match     @relation(fields: [matchId], references: [id], onDelete: Cascade)
-  raisedBy     String // team/official raising it
-  reason       String
-  status       String    @default("OPEN") // OPEN | UPHELD | REJECTED
-  resolution   String?
-  resolvedById String?
-  resolvedAt   DateTime?
-  createdById  String
-  createdAt    DateTime  @default(now())
+  id                 String    @id @default(cuid())
+  matchId            String
+  match              Match     @relation(fields: [matchId], references: [id], onDelete: Cascade)
+  raisedBy           String // team/official raising it
+  reason             String
+  /// SUBMITTED | PENDING_REVIEW | UNDER_REVIEW | INFO_REQUIRED | ACCEPTED | REJECTED | RESOLVED (older rows: OPEN | UPHELD)
+  status             String    @default("SUBMITTED")
+  /// Part 9: who raised it (TEAM | STUDENT | OFFICIAL) and on whose behalf
+  requesterType      String?
+  requesterTeamId    String?
+  requesterStudentId String?
+  requesterStaffId   String?
+  description        String?
+  evidenceKey        String?
+  evidenceMime       String?
+  assignedReviewerId String?
+  infoRequest        String?
+  infoResponse       String?
+  decisionReason     String?
+  /// JSON: [{status, at, by, note}]
+  history            String    @default("[]")
+  resolution         String?
+  resolvedById       String?
+  resolvedAt         DateTime?
+  createdById        String
+  createdAt          DateTime  @default(now())
 
   @@index([matchId])
 }
@@ -976,9 +1212,10 @@ model Attendance {
   matchId              String?
   match                Match?   @relation(fields: [matchId], references: [id], onDelete: Cascade)
   tournamentId         String?
-  subjectType          String // STUDENT | TEAM | OFFICIAL
+  subjectType          String // STUDENT | TEAM | MANAGER | OFFICIAL
   subjectId            String
-  status               String // PRESENT | LATE | NO_SHOW | EXCUSED
+  /// CHECKED_IN | PRESENT | LATE | ABSENT | NOT_ELIGIBLE | EXCEPTION_REQUESTED | EXCEPTION_APPROVED | EXCEPTION_REJECTED (older: NO_SHOW | EXCUSED)
+  status               String
   method               String // QR | MANUAL
   equipmentOk          Boolean?
   eligibilityRechecked Boolean  @default(false)
@@ -1153,6 +1390,7 @@ model Institution {
   delegations       Delegation[]
   students          Student[]
   teams             Team[]
+  entries           Registration[]              @relation("institutionEntries")
   staff             StaffUser[]                 @relation("staffInstitution")
   hostedTournaments Tournament[]                @relation("hostedTournaments")
 
@@ -1322,6 +1560,8 @@ model Delegation {
   events    DelegationEvent[]
   managers  DelegationManager[]
   documents InstitutionDocument[]
+  entries   Registration[]        @relation("delegationEntries")
+  teams     Team[]                @relation("delegationTeams")
 
   @@unique([tournamentId, institutionId])
   @@index([institutionId, status])
@@ -1492,4 +1732,867 @@ model TournamentReview {
 
   @@index([tournamentId, submittedAt])
   @@index([status])
+}
+
+// ============================================================ Tournament settings & rules (Part 4)
+/// One per tournament: the settings sections stored as validated JSON (schemas in tournament-settings.ts), plus the
+/// configuration state. The live rows are the working draft; publishing freezes a numbered snapshot (TournamentConfigRevision).
+model TournamentSettings {
+  id               String     @id @default(cuid())
+  tournamentId     String     @unique
+  tournament       Tournament @relation(fields: [tournamentId], references: [id], onDelete: Cascade)
+  participation    String     @default("{}") // JSON: who may take part, external institutions, invitations, approvals
+  host             String     @default("{}") // JSON: organiser details, sports department contacts
+  registration     String     @default("{}") // JSON: modes, late registration, capacities, waitlist, fee (configuration only)
+  teams            String     @default("{}") // JSON: team size, starters, substitutes, manager / captain, rules
+  competition      String     @default("{}") // JSON: overall format and its parameters
+  /// Part 9: match-operation rules as JSON (src/lib/match-config.ts): approval, devices, team sheets, officials…
+  matchOps         String     @default("{}")
+  /// Part 10: what the public portal shows (src/lib/public-portal.ts): teams, rosters, participants, results, documents…
+  publicPortal     String     @default("{}")
+  /// DRAFT (unpublished changes) | PENDING_APPROVAL | PUBLISHED (draft equals the published version)
+  state            String     @default("DRAFT")
+  requiresApproval Boolean    @default(false)
+  publishedVersion Int?
+  submittedById    String?
+  submittedAt      DateTime?
+  createdAt        DateTime   @default(now())
+  updatedAt        DateTime   @updatedAt
+}
+
+/// Governing bodies catalogue (AIU, federations, associations, university authorities…). Nothing is implied by a body:
+/// its rules are configured per tournament from an applicable rulebook.
+model GoverningBody {
+  id           String   @id @default(cuid())
+  name         String   @unique
+  shortName    String?
+  /// UNIVERSITY_AUTHORITY | NATIONAL_FEDERATION | STATE_ASSOCIATION | INTERNATIONAL_FEDERATION | ORGANISER | OTHER
+  orgType      String
+  website      String?
+  contactEmail String?
+  contactPhone String?
+  reference    String? // registration / affiliation reference, if any
+  notes        String?
+  active       Boolean  @default(true)
+  createdById  String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  tournaments TournamentGoverningBody[]
+  rulebooks   Rulebook[]
+}
+
+model TournamentGoverningBody {
+  id              String        @id @default(cuid())
+  tournamentId    String
+  tournament      Tournament    @relation(fields: [tournamentId], references: [id], onDelete: Cascade)
+  governingBodyId String
+  governingBody   GoverningBody @relation(fields: [governingBodyId], references: [id], onDelete: Restrict)
+  /// PRIMARY | SANCTIONING | CO_GOVERNING | RULES_SOURCE
+  role            String        @default("PRIMARY")
+  reference       String? // e.g. sanction number for this tournament
+  notes           String?
+  createdAt       DateTime      @default(now())
+
+  @@unique([tournamentId, governingBodyId])
+}
+
+/// Rulebook / regulations library. Each version is its own row (previousVersionId links them); once verified or approved
+/// a version's content is frozen, so tournaments linked to it never change silently.
+model Rulebook {
+  id                String         @id @default(cuid())
+  title             String
+  governingBodyId   String?
+  governingBody     GoverningBody? @relation(fields: [governingBodyId], references: [id], onDelete: SetNull)
+  sportId           String?
+  competitionType   String?
+  edition           String? // year / edition, e.g. "2026-27"
+  version           String // e.g. "1.0", "2026 amendment 2"
+  effectiveDate     String? // YYYY-MM-DD
+  expiryDate        String? // YYYY-MM-DD
+  sourceUrl         String?
+  /// OFFICIAL_RULEBOOK | REGULATIONS | CIRCULAR | ORGANISER_RULES | OTHER
+  documentType      String         @default("OFFICIAL_RULEBOOK")
+  fileKey           String?        @unique // private storage
+  fileName          String?
+  fileMime          String?
+  fileSize          Int?
+  fileSha256        String?
+  /// DRAFT | UPLOADED | UNDER_REVIEW | VERIFIED | APPROVED | SUPERSEDED | ARCHIVED
+  status            String         @default("DRAFT")
+  applicability     String? // what it applies to, in words
+  notes             String?
+  previousVersionId String?
+  supersededById    String?
+  verifiedById      String?
+  verifiedAt        DateTime?
+  uploadedById      String
+  createdAt         DateTime       @default(now())
+  updatedAt         DateTime       @updatedAt
+
+  tournaments TournamentRulebook[]
+  rules       TournamentRule[]
+
+  @@index([governingBodyId])
+  @@index([status])
+}
+
+/// A rulebook version applied to a tournament, with a snapshot of what it was at the time. Detaching keeps the row.
+model TournamentRulebook {
+  id              String     @id @default(cuid())
+  tournamentId    String
+  tournament      Tournament @relation(fields: [tournamentId], references: [id], onDelete: Cascade)
+  rulebookId      String
+  rulebook        Rulebook   @relation(fields: [rulebookId], references: [id], onDelete: Restrict)
+  sportId         String? // applies to one sport only (null = whole tournament)
+  snapshotTitle   String
+  snapshotVersion String
+  snapshotEdition String?
+  snapshotSha256  String?
+  snapshotStatus  String
+  /// The organiser confirms this is the applicable official version (required before publishing settings)
+  confirmedAt     DateTime?
+  confirmedById   String?
+  attachedById    String
+  attachedAt      DateTime   @default(now())
+  detachedAt      DateTime?
+  detachedReason  String?
+
+  @@index([tournamentId])
+}
+
+/// Written rules (informational: read by people; never treated as enforceable logic).
+model TournamentRule {
+  id              String     @id @default(cuid())
+  tournamentId    String
+  tournament      Tournament @relation(fields: [tournamentId], references: [id], onDelete: Cascade)
+  category        String // see RULE_CATEGORIES
+  title           String
+  body            String
+  mandatory       Boolean    @default(false)
+  published       Boolean    @default(true)
+  sortOrder       Int        @default(0)
+  rulebookId      String?
+  rulebook        Rulebook?  @relation(fields: [rulebookId], references: [id], onDelete: SetNull)
+  rulebookSection String?
+  sportId         String?
+  eventId         String?
+  active          Boolean    @default(true) // removed rules stay for history
+  createdById     String
+  createdAt       DateTime   @default(now())
+  updatedAt       DateTime   @updatedAt
+
+  @@index([tournamentId, active, sortOrder])
+}
+
+/// Eligibility criteria. STRUCTURED kinds are checked by the platform; others become checklist items for people.
+model TournamentCriterion {
+  id                  String     @id @default(cuid())
+  tournamentId        String
+  tournament          Tournament @relation(fields: [tournamentId], references: [id], onDelete: Cascade)
+  name                String
+  description         String?
+  category            String // STUDENT_STATUS | AGE | ACADEMIC | PARTICIPATION | PHYSICAL | IDENTITY | INSTITUTION | OTHER
+  /// AGE_RANGE | PROFILE_FIELD | INSTITUTION_VERIFIED | MANUAL (see CRITERION_KINDS)
+  kind                String
+  params              String     @default("{}") // JSON, e.g. {"minAge":17,"maxAge":25,"cutoffDate":"2026-07-01"} or {"field":"aiuStudentId"}
+  mandatory           Boolean    @default(true)
+  validationMethod    String // AUTOMATIC | DOCUMENT_CHECK | OFFICIAL_CHECK | INSTITUTION_CONFIRMATION | SELF_DECLARATION
+  evidence            String? // what proves it
+  verifier            String // VERIFICATION_OFFICER | INSTITUTION_REPRESENTATIVE | ORGANISER | MEDICAL
+  participantCategory String     @default("ALL") // ALL | HOST_STUDENTS | EXTERNAL_STUDENTS | INTERNATIONAL
+  sportId             String?
+  eventId             String?
+  failureHandling     String     @default("BLOCK") // BLOCK | FLAG | WARN
+  ruleSource          String? // where the rule comes from (rulebook section, circular)
+  rulebookId          String?
+  /// Carried over from older hard-coded logic: must be confirmed against the official rules before publishing
+  needsConfirmation   Boolean    @default(false)
+  notes               String?
+  active              Boolean    @default(true)
+  sortOrder           Int        @default(0)
+  createdById         String
+  createdAt           DateTime   @default(now())
+  updatedAt           DateTime   @updatedAt
+
+  @@index([tournamentId, active])
+}
+
+/// Documents, declarations, consents and forms a tournament requires.
+model TournamentRequirement {
+  id                  String     @id @default(cuid())
+  tournamentId        String
+  tournament          Tournament @relation(fields: [tournamentId], references: [id], onDelete: Cascade)
+  kind                String // DOCUMENT | DECLARATION | CONSENT | FORM
+  name                String
+  description         String?
+  docType             String? // athlete document type (DOC_TYPES) when the platform collects it
+  appliesTo           String     @default("PARTICIPANT") // PARTICIPANT | INSTITUTION | TEAM
+  participantCategory String     @default("ALL")
+  sportId             String?
+  eventId             String?
+  mandatory           Boolean    @default(true)
+  deadline            DateTime?
+  formats             String? // e.g. "PDF, JPG"
+  verification        String     @default("CHECK") // CHECK | NONE
+  ruleSource          String?
+  version             String?
+  needsConfirmation   Boolean    @default(false)
+  active              Boolean    @default(true)
+  createdById         String
+  createdAt           DateTime   @default(now())
+  updatedAt           DateTime   @updatedAt
+
+  @@index([tournamentId, active])
+}
+
+/// Deadlines other than the registration window (which stays on Tournament and changes through "Change dates").
+model TournamentDeadline {
+  id           String     @id @default(cuid())
+  tournamentId String
+  tournament   Tournament @relation(fields: [tournamentId], references: [id], onDelete: Cascade)
+  kind         String // INVITATION | DELEGATION | LATE_REGISTRATION | DOCUMENTS | TEAM_SUBMISSION | SQUAD_FINAL | REPLACEMENT | APPEAL | CUSTOM
+  label        String?
+  at           DateTime
+  eventId      String?
+  active       Boolean    @default(true)
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
+
+  @@index([tournamentId, kind])
+}
+
+/// Co-host and organising institutions (from the registry). The host stays on Tournament.hostInstitutionId.
+model TournamentInstitutionRole {
+  id            String     @id @default(cuid())
+  tournamentId  String
+  tournament    Tournament @relation(fields: [tournamentId], references: [id], onDelete: Cascade)
+  institutionId String
+  role          String // CO_HOST | ORGANISING
+  createdAt     DateTime   @default(now())
+
+  @@unique([tournamentId, institutionId, role])
+}
+
+/// Every saved or published configuration: full snapshot, changed fields, reason, impact, who and when. Never edited.
+model TournamentConfigRevision {
+  id           String     @id @default(cuid())
+  tournamentId String
+  tournament   Tournament @relation(fields: [tournamentId], references: [id], onDelete: Restrict)
+  version      Int
+  /// PUBLISHED | SUBMITTED | APPROVED | REJECTED | CHANGES_REQUESTED
+  kind         String
+  snapshot     String // JSON of the whole configuration
+  changes      String? // JSON [{ section, item, field, old, new }]
+  reason       String?
+  impact       String? // JSON counts and flags at the time
+  comments     String?
+  actorId      String?
+  actorName    String
+  createdAt    DateTime   @default(now())
+
+  @@unique([tournamentId, version, kind])
+  @@index([tournamentId, createdAt])
+}
+
+// ================================================================ Part 5: registration management
+/// A tournament-specific registration form field (safe predefined types only; no code). Part of the versioned settings.
+model RegistrationFormField {
+  id                String     @id @default(cuid())
+  tournamentId      String
+  tournament        Tournament @relation(fields: [tournamentId], references: [id], onDelete: Cascade)
+  key               String // stable slug, unique per tournament
+  label             String
+  description       String?
+  /// TEXT | LONG_TEXT | NUMBER | DATE | SELECT | RADIO | CHECKBOX | MULTI_SELECT | FILE | DECLARATION | EMAIL | PHONE
+  fieldType         String
+  required          Boolean    @default(false)
+  options           String     @default("[]") // JSON array of strings (SELECT / RADIO / MULTI_SELECT)
+  /// JSON: {min, max, minLength, maxLength, format: NONE|DIGITS|ALPHANUMERIC|UPPERCASE_CODE, minDate, maxDate}
+  validation        String     @default("{}")
+  appliesTo         String     @default("INDIVIDUAL") // INDIVIDUAL | TEAM | BOTH
+  sportId           String?
+  eventId           String?
+  gender            String? // MALE | FEMALE | MIXED: only for events of this category
+  sortOrder         Int        @default(0)
+  /// APPLICANT (applicant fills it, reviewers see it) | REVIEWERS (filled by staff during review)
+  visibility        String     @default("APPLICANT")
+  lockedAfterSubmit Boolean    @default(false) // can't be changed in a correction unless a reviewer names it
+  active            Boolean    @default(true)
+  createdById       String
+  createdAt         DateTime   @default(now())
+  updatedAt         DateTime   @updatedAt
+
+  @@unique([tournamentId, key])
+  @@index([tournamentId, active, sortOrder])
+}
+
+/// The current answer to one form field for one registration (entry or team). Earlier answers live in submission snapshots.
+model RegistrationResponse {
+  id             String   @id @default(cuid())
+  registrationId String?
+  teamId         String?
+  fieldId        String
+  fieldKey       String
+  value          String // JSON
+  updatedById    String?
+  updatedAt      DateTime @updatedAt
+  createdAt      DateTime @default(now())
+
+  @@unique([registrationId, fieldId])
+  @@unique([teamId, fieldId])
+}
+
+/// A frozen copy of what was submitted (each submission and resubmission). Never edited.
+model RegistrationSubmission {
+  id              String   @id @default(cuid())
+  registrationId  String?
+  teamId          String?
+  version         Int
+  kind            String // SUBMITTED | RESUBMITTED
+  snapshot        String // JSON: responses, events, members, documents, declarations
+  submittedById   String?
+  submittedByName String
+  createdAt       DateTime @default(now())
+
+  @@unique([registrationId, version])
+  @@unique([teamId, version])
+}
+
+/// One review record: a step passed or failed, a decision, a note or a reviewer assignment. Append-only.
+model RegistrationReview {
+  id             String   @id @default(cuid())
+  registrationId String?
+  teamId         String?
+  /// INITIAL | DOCUMENTS | INSTITUTION | ELIGIBILITY | ORGANISER | NOTE | ASSIGNMENT | WAITLIST | WITHDRAWAL
+  stage          String
+  decision       String // PASSED | FAILED | APPROVED | REJECTED | CORRECTION | WAITLISTED | PROMOTED | NOTE | ASSIGNED | MISSING_DOCUMENTS
+  notes          String?
+  actorId        String?
+  actorName      String
+  createdAt      DateTime @default(now())
+
+  @@index([registrationId, createdAt])
+  @@index([teamId, createdAt])
+}
+
+/// A reviewer's correction request: what to fix, by when, and the applicant's response.
+model RegistrationCorrection {
+  id              String    @id @default(cuid())
+  registrationId  String?
+  teamId          String?
+  fields          String    @default("[]") // JSON array of field keys (form keys, or EVENT / MEMBERS / DETAILS)
+  documents       String    @default("[]") // JSON array of requirement ids / form file field keys to (re)upload
+  message         String
+  deadline        DateTime?
+  status          String    @default("OPEN") // OPEN | RESPONDED | RESOLVED | EXPIRED | CANCELLED
+  requestedById   String
+  requestedByName String
+  response        String?
+  respondedAt     DateTime?
+  respondedByName String?
+  resolvedAt      DateTime?
+  createdAt       DateTime  @default(now())
+
+  @@index([registrationId, status])
+  @@index([teamId, status])
+}
+
+/// A file uploaded for a registration (a tournament document requirement or a form file field). Private storage only.
+model RegistrationDocument {
+  id             String    @id @default(cuid())
+  registrationId String?
+  teamId         String?
+  requirementId  String?
+  fieldKey       String?
+  label          String
+  storageKey     String    @unique
+  originalName   String
+  mimeType       String
+  size           Int
+  sha256         String
+  /// PENDING | ACCEPTED | REJECTED | NEEDS_CORRECTION | REPLACED (expired = ACCEPTED with expiresAt in the past)
+  status         String    @default("PENDING")
+  expiresAt      DateTime? // set by the reviewer for documents that lapse (e.g. a medical certificate)
+  reviewNote     String?
+  reviewedById   String?
+  reviewedAt     DateTime?
+  replacedById   String?
+  uploadedById   String?
+  uploadedByType String // STUDENT | STAFF
+  uploadedByName String
+  createdAt      DateTime  @default(now())
+
+  @@index([registrationId, status])
+  @@index([teamId, status])
+}
+
+/// Acceptance of a declaration / consent (the text as shown is kept).
+model RegistrationDeclaration {
+  id             String   @id @default(cuid())
+  registrationId String?
+  teamId         String?
+  requirementId  String?
+  fieldKey       String?
+  text           String
+  acceptedById   String?
+  acceptedByType String // STUDENT | STAFF
+  acceptedByName String
+  acceptedAt     DateTime @default(now())
+
+  @@index([registrationId])
+  @@index([teamId])
+}
+
+/// In-app notices to staff accounts (organisers, reviewers, institution representatives, team managers).
+model StaffNotification {
+  id           String    @id @default(cuid())
+  staffId      String
+  kind         String
+  title        String
+  body         String
+  link         String?
+  tournamentId String?
+  readAt       DateTime?
+  createdAt    DateTime  @default(now())
+  dedupeKey    String?
+
+  @@index([staffId, createdAt])
+  @@index([staffId, dedupeKey])
+}
+
+// ================================================================ Part 6: verification & eligibility
+/// One athlete's verification for one tournament: the checklist generated from that tournament's published rules,
+/// the overall verification status and the eligibility result (kept separate from the registration status).
+model VerificationCase {
+  id                  String                    @id @default(cuid())
+  tournamentId        String
+  tournament          Tournament                @relation(fields: [tournamentId], references: [id], onDelete: Restrict)
+  studentId           String
+  student             Student                   @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  institutionId       String?
+  /// NOT_STARTED | PENDING | UNDER_REVIEW | VERIFIED | NEEDS_CORRECTION | REJECTED
+  status              String                    @default("PENDING")
+  /// ELIGIBLE | PENDING | INELIGIBLE | NEEDS_CORRECTION | EXEMPT | NOT_APPLICABLE
+  eligibility         String                    @default("PENDING")
+  reasons             String                    @default("[]") // JSON: plain-language explanation of the result
+  configVersion       Int? // published settings version the checklist was built from
+  ruleSnapshot        String                    @default("{}") // the criteria and requirements as applied
+  needsReverification Boolean                   @default(false)
+  reverifyReason      String?
+  exemptReason        String?
+  exemptById          String?
+  assignedToId        String?
+  priority            Int                       @default(0)
+  evaluatedAt         DateTime?
+  createdAt           DateTime                  @default(now())
+  updatedAt           DateTime                  @updatedAt
+  requirements        VerificationRequirement[]
+  reviews             VerificationReview[]
+  appeals             VerificationAppeal[]
+
+  @@unique([tournamentId, studentId])
+  @@index([tournamentId, eligibility])
+  @@index([tournamentId, status])
+  @@index([institutionId])
+  @@index([assignedToId])
+}
+
+/// One checklist line. Automatic lines are re-evaluated from the data; manual decisions stay until a person changes
+/// them. Removed by a rule change = inactive (kept, with its history).
+model VerificationRequirement {
+  id              String           @id @default(cuid())
+  caseId          String
+  case            VerificationCase @relation(fields: [caseId], references: [id], onDelete: Cascade)
+  key             String // SYS:REGISTRATION | SYS:PROFILE | SYS:INSTITUTION | C:<criterionId> | R:<requirementId>
+  source          String // SYSTEM | CRITERION | REQUIREMENT
+  kind            String // criterion kind, requirement kind, or the system check
+  label           String
+  category        String?
+  method          String // AUTOMATIC | DOCUMENT_CHECK | OFFICIAL_CHECK | INSTITUTION_CONFIRMATION | SELF_DECLARATION
+  verifier        String?
+  mandatory       Boolean          @default(true)
+  eventId         String?
+  failureHandling String           @default("BLOCK")
+  ruleSource      String?
+  definition      String           @default("{}") // the rule as applied (to detect changes)
+  /// NOT_STARTED | PENDING | UNDER_REVIEW | VERIFIED | REJECTED | NEEDS_CORRECTION | INELIGIBLE | EXEMPT | NOT_APPLICABLE | EXPIRED
+  status          String           @default("NOT_STARTED")
+  detail          String?
+  manual          Boolean          @default(false)
+  active          Boolean          @default(true)
+  addedInVersion  Int?
+  decidedById     String?
+  decidedByName   String?
+  decidedAt       DateTime?
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
+
+  @@unique([caseId, key])
+  @@index([caseId, status])
+}
+
+/// Append-only history of a case: decisions, automatic results, responses, rule changes, assignments, confirmations.
+model VerificationReview {
+  id            String           @id @default(cuid())
+  caseId        String
+  case          VerificationCase @relation(fields: [caseId], references: [id], onDelete: Cascade)
+  requirementId String?
+  action        String
+  fromStatus    String?
+  toStatus      String?
+  method        String?
+  comments      String?
+  evidence      String           @default("[]") // JSON: document ids looked at
+  configVersion Int?
+  actorId       String?
+  actorName     String
+  actorType     String // STAFF | STUDENT | SYSTEM
+  createdAt     DateTime         @default(now())
+
+  @@index([caseId, createdAt])
+  @@index([requirementId])
+}
+
+/// A request to reconsider a verification decision (when the tournament allows appeals).
+model VerificationAppeal {
+  id                   String           @id @default(cuid())
+  caseId               String
+  case                 VerificationCase @relation(fields: [caseId], references: [id], onDelete: Cascade)
+  requirementId        String?
+  status               String           @default("SUBMITTED") // SUBMITTED | UNDER_REVIEW | UPHELD | DISMISSED | WITHDRAWN
+  reason               String
+  documentId           String?
+  raisedById           String
+  raisedByType         String
+  raisedByName         String
+  appealedDecisionById String?
+  assignedToId         String?
+  decisionReason       String?
+  decidedById          String?
+  decidedByName        String?
+  decidedAt            DateTime?
+  createdAt            DateTime         @default(now())
+  updatedAt            DateTime         @updatedAt
+
+  @@index([caseId, status])
+}
+
+// ================================================================ Part 7: team & squad management
+/// Everything that happened to a squad: status moves, players added / removed / replaced, roles, captaincy, lock,
+/// overrides, comments. Append-only. Removed and replaced players stay here (and in the versions) by name and id.
+model SquadEvent {
+  id        String   @id @default(cuid())
+  teamId    String
+  team      Team     @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  action    String
+  fromValue String?
+  toValue   String?
+  studentId String?
+  details   String   @default("{}")
+  reason    String?
+  actorId   String?
+  actorName String
+  actorType String
+  createdAt DateTime @default(now())
+
+  @@index([teamId, createdAt])
+}
+
+/// A frozen copy of the squad at a moment that matters: each submission, approval, lock and approved change.
+model SquadVersion {
+  id            String   @id @default(cuid())
+  teamId        String
+  team          Team     @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  version       Int
+  kind          String // SUBMITTED | RESUBMITTED | APPROVED | LOCKED | CHANGE | REPLACEMENT | UNLOCKED
+  snapshot      String // JSON: players (id, name, Sports ID, role, position, shirt), captain, vice-captain
+  note          String?
+  createdById   String?
+  createdByName String
+  createdAt     DateTime @default(now())
+
+  @@unique([teamId, version])
+}
+
+/// Part 8: one version of an event's draw. Regenerating creates a new version and marks the old one SUPERSEDED (kept,
+/// with a snapshot of its fixtures), so a published draw is never overwritten without history.
+model Draw {
+  id            String    @id @default(cuid())
+  eventId       String
+  event         Event     @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  version       Int
+  /// DRAFT | APPROVED | LOCKED | PUBLISHED | SUPERSEDED
+  status        String    @default("DRAFT")
+  /// RANDOM | SEEDED | MANUAL | INSTITUTION_AWARE | LEGACY (fixtures made before draws were recorded)
+  method        String
+  /// The random seed used (recorded so the same draw can be reproduced). null for LEGACY.
+  rngSeed       String?
+  format        String
+  /// JSON: format settings at the time of the draw (format options, seeding, groups, qualifiers…)
+  config        String
+  /// JSON: [{key, name, institution, division, seed, group, position}] in draw order
+  entrants      String
+  /// JSON: [{key, name, reasons[]}] left out by the readiness check
+  excluded      String    @default("[]")
+  /// JSON: notes from the draw (institution separation that couldn't be achieved, etc.)
+  notes         String    @default("[]")
+  /// JSON snapshot of this version's fixtures, taken when it was superseded
+  fixtures      String?
+  reason        String? // why it was (re)generated
+  createdById   String?
+  createdByName String
+  createdAt     DateTime  @default(now())
+  approvedById  String?
+  approvedAt    DateTime?
+  lockedById    String?
+  lockedAt      DateTime?
+  publishedById String?
+  publishedAt   DateTime?
+  supersededAt  DateTime?
+  matches       Match[]
+  heats         Heat[]
+
+  @@unique([eventId, version])
+  @@index([eventId, status])
+}
+
+/// Part 8: an organiser letting a not-yet-ready entrant into the draw anyway (needs fixtures.override and a reason).
+model ReadinessOverride {
+  id            String    @id @default(cuid())
+  eventId       String
+  event         Event     @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  /// "t:<teamId>" or "s:<studentId>"
+  entrantKey    String
+  reason        String
+  /// JSON: the readiness problems that were overridden
+  problems      String
+  createdById   String
+  createdByName String
+  createdAt     DateTime  @default(now())
+  revokedAt     DateTime?
+  revokedById   String?
+  revokedReason String?
+
+  @@index([eventId, entrantKey])
+}
+
+/// Part 8: a heat of a ranked-results event (times, distances): several athletes or teams, one per lane.
+model Heat {
+  id          String     @id @default(cuid())
+  eventId     String
+  event       Event      @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  drawId      String?
+  draw        Draw?      @relation(fields: [drawId], references: [id], onDelete: SetNull)
+  division    String?
+  round       Int        @default(1)
+  roundLabel  String     @default("Heats")
+  number      Int
+  scheduledAt DateTime?
+  courtId     String?
+  /// SCHEDULED | POSTPONED | CANCELLED (results are recorded by Part 9)
+  status      String     @default("SCHEDULED")
+  publishedAt DateTime?
+  createdAt   DateTime   @default(now())
+  lanes       HeatLane[]
+
+  @@unique([eventId, division, round, number])
+  @@index([drawId])
+}
+
+model HeatLane {
+  id        String  @id @default(cuid())
+  heatId    String
+  heat      Heat    @relation(fields: [heatId], references: [id], onDelete: Cascade)
+  lane      Int
+  studentId String?
+  teamId    String?
+  name      String
+
+  @@unique([heatId, lane])
+}
+
+// ================================================================ Part 9: match operations & live scoring
+/// Every match-operation status change (never edited).
+model MatchStatusChange {
+  id         String   @id @default(cuid())
+  matchId    String
+  match      Match    @relation(fields: [matchId], references: [id], onDelete: Cascade)
+  fromStatus String
+  toStatus   String
+  reason     String?
+  source     String   @default("WEB") // WEB | SYNC | SYSTEM
+  actorId    String?
+  actorName  String
+  createdAt  DateTime @default(now())
+
+  @@index([matchId, createdAt])
+}
+
+/// A team's match-day sheet. A new submission supersedes the previous one (kept), so nothing is overwritten.
+model MatchTeamSheet {
+  id              String                 @id @default(cuid())
+  matchId         String
+  match           Match                  @relation(fields: [matchId], references: [id], onDelete: Cascade)
+  teamId          String
+  version         Int
+  /// SUBMITTED | APPROVED | REJECTED | SUPERSEDED
+  status          String                 @default("SUBMITTED")
+  captainId       String?
+  viceCaptainId   String?
+  managerName     String?
+  teamOfficial    String?
+  notes           String?
+  submittedById   String
+  submittedByName String
+  submittedAt     DateTime               @default(now())
+  reviewedById    String?
+  reviewedAt      DateTime?
+  reviewNote      String?
+  players         MatchTeamSheetPlayer[]
+
+  @@unique([matchId, teamId, version])
+  @@index([matchId, teamId])
+}
+
+model MatchTeamSheetPlayer {
+  id        String         @id @default(cuid())
+  sheetId   String
+  sheet     MatchTeamSheet @relation(fields: [sheetId], references: [id], onDelete: Cascade)
+  studentId String
+  role      String // STARTER | SUBSTITUTE
+  shirt     Int?
+  position  String?
+
+  @@unique([sheetId, studentId])
+}
+
+/// A substitution, created from a SUBSTITUTION score event (clientEventId) after it passed the sport's rules.
+model MatchSubstitution {
+  id             String    @id @default(cuid())
+  matchId        String
+  match          Match     @relation(fields: [matchId], references: [id], onDelete: Cascade)
+  clientEventId  String    @unique
+  teamId         String
+  outStudentId   String
+  inStudentId    String
+  period         String?
+  clockMs        Int?
+  kind           String    @default("REGULAR") // REGULAR | TEMPORARY | RETURN | CONCUSSION
+  reason         String?
+  authorizedById String?
+  recordedById   String
+  recordedByName String
+  reversedAt     DateTime? // the score event was undone
+  createdAt      DateTime  @default(now())
+
+  @@index([matchId])
+}
+
+/// An incident (injury, card, protest, weather…). Sensitive ones are visible only to match staff.
+model MatchIncident {
+  id             String    @id @default(cuid())
+  matchId        String
+  match          Match     @relation(fields: [matchId], references: [id], onDelete: Cascade)
+  clientEventId  String?   @unique // when recorded from a scoring device (offline-safe)
+  type           String // INJURY | DISCIPLINARY | YELLOW_CARD | RED_CARD | TECHNICAL_FOUL | PROTEST | EQUIPMENT | WEATHER | VENUE | SAFETY | OFFICIAL_DECISION | INTERRUPTION | OTHER
+  side           String? // HOME | AWAY
+  teamId         String?
+  studentId      String?
+  period         String?
+  clockMs        Int?
+  description    String
+  sensitive      Boolean   @default(false)
+  documentKey    String?
+  documentMime   String?
+  recordedById   String
+  recordedByName String
+  officialId     String?
+  /// OPEN | UNDER_REVIEW | RESOLVED | DISMISSED
+  reviewStatus   String    @default("OPEN")
+  resolution     String?
+  reviewedById   String?
+  reviewedAt     DateTime?
+  createdAt      DateTime  @default(now())
+
+  @@index([matchId])
+}
+
+/// A submitted result. Approval, rejection, correction and finalisation are recorded on it; a new submission creates a
+/// new version and the previous one is kept as SUPERSEDED.
+model MatchResult {
+  id              String    @id @default(cuid())
+  matchId         String
+  match           Match     @relation(fields: [matchId], references: [id], onDelete: Cascade)
+  version         Int
+  /// NORMAL | DRAW | TIEBREAK | WALKOVER | FORFEIT | DISQUALIFICATION | ABANDONED
+  resultType      String
+  homeScore       Int?
+  awayScore       Int?
+  homeTiebreak    Int?
+  awayTiebreak    Int?
+  winner          String? // HOME | AWAY | DRAW | null (abandoned)
+  summary         String?
+  notes           String?
+  incidentIds     String    @default("[]")
+  /// SUBMITTED | APPROVED | REJECTED | CORRECTION_REQUIRED | SUPERSEDED | FINALIZED
+  status          String    @default("SUBMITTED")
+  submittedById   String
+  submittedByName String
+  submittedAt     DateTime  @default(now())
+  reviewedById    String?
+  reviewedByName  String?
+  reviewedAt      DateTime?
+  reviewNote      String?
+  finalizedById   String?
+  finalizedAt     DateTime?
+
+  @@unique([matchId, version])
+  @@index([matchId, status])
+}
+
+/// A formal correction of a submitted, approved or finalised result: requested with a reason, decided by an
+/// authorised person, then applied as reversing / new score events (the originals are kept).
+model ResultCorrection {
+  id              String    @id @default(cuid())
+  matchId         String
+  match           Match     @relation(fields: [matchId], references: [id], onDelete: Cascade)
+  reason          String
+  /// JSON: {reverseEventIds: string[], addEvents: [...], finalScore?: {...}}
+  proposal        String
+  /// REQUESTED | APPROVED | REJECTED
+  status          String    @default("REQUESTED")
+  requestedById   String
+  requestedByName String
+  createdAt       DateTime  @default(now())
+  decidedById     String?
+  decidedAt       DateTime?
+  decisionNote    String?
+
+  @@index([matchId])
+}
+
+/// A scoring action from a device that the server did not apply automatically. Kept until someone decides.
+model SyncConflict {
+  id             String    @id @default(cuid())
+  matchId        String
+  match          Match     @relation(fields: [matchId], references: [id], onDelete: Cascade)
+  deviceId       String
+  staffId        String
+  clientEventId  String
+  /// NOT_PRIMARY | DIFFERENT_CONTENT | MATCH_CLOSED | NOT_IN_PROGRESS | INVALID_PLAYER | SUBSTITUTION_RULE | POSSIBLE_DUPLICATE | INVALID_UNDO | OTHER
+  kind           String
+  reason         String
+  payload        String // JSON: the device's event
+  serverState    String? // JSON: match state / existing event at the time
+  /// OPEN | ACCEPTED | REJECTED
+  status         String    @default("OPEN")
+  resolvedById   String?
+  resolvedByName String?
+  resolution     String?
+  resolvedAt     DateTime?
+  createdAt      DateTime  @default(now())
+
+  @@unique([matchId, clientEventId])
+  @@index([status, createdAt])
 }

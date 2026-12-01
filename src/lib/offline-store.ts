@@ -23,9 +23,15 @@ export type StoredEvent = ScoreEventInput & {
   seq: number;
   at: string;
   deviceId: string;
-  /** PENDING (not yet accepted by the server) | SYNCED | CONFLICT */
-  sync: "PENDING" | "SYNCED" | "CONFLICT";
+  /**
+   * PENDING (saved here, not uploaded) | SYNCING (upload in flight) | SYNCED (accepted by the server) | FAILED (upload
+   * didn't reach the server; retried) | CONFLICT (refused) | REQUIRES_REVIEW (kept on the server for an organiser to decide)
+   */
+  sync: "PENDING" | "SYNCING" | "SYNCED" | "FAILED" | "CONFLICT" | "REQUIRES_REVIEW";
   conflictReason?: string;
+  studentId?: string | null;
+  clockMs?: number | null;
+  reason?: string | null;
 };
 
 function open(): Promise<IDBDatabase> {
@@ -115,14 +121,38 @@ export async function markSynced(ids: string[]): Promise<void> {
   });
 }
 
-export async function markConflicts(conflicts: Array<{ id: string; reason: string }>): Promise<void> {
+export async function markConflicts(conflicts: Array<{ id: string; reason: string; kind?: string }>): Promise<void> {
   await tx(["events"], "readwrite", async (t) => {
     const s = t.objectStore("events");
     for (const c of conflicts) {
       const e = (await req(s.get(c.id))) as StoredEvent | undefined;
-      if (e) s.put({ ...e, sync: "CONFLICT", conflictReason: c.reason });
+      // Device-rule conflicts wait on the server for an organiser's decision; the rest are refused outright.
+      const review = c.kind === "NOT_PRIMARY" || c.kind === "POSSIBLE_DUPLICATE" || c.kind === "NOT_IN_PROGRESS" || c.kind === "INVALID_PLAYER" || c.kind === "SUBSTITUTION_RULE" || c.kind === "MATCH_CLOSED";
+      if (e) s.put({ ...e, sync: review ? "REQUIRES_REVIEW" : "CONFLICT", conflictReason: c.reason });
     }
   });
+}
+
+/** Marks events as being uploaded (or, with `to`, as failed) without touching anything already decided. */
+export async function markState(ids: string[], to: "SYNCING" | "FAILED"): Promise<void> {
+  await tx(["events"], "readwrite", async (t) => {
+    const s = t.objectStore("events");
+    for (const id of ids) {
+      const e = (await req(s.get(id))) as StoredEvent | undefined;
+      if (e && (e.sync === "PENDING" || e.sync === "SYNCING" || e.sync === "FAILED")) s.put({ ...e, sync: to });
+    }
+  });
+}
+
+/** Asks the browser not to clear this site's storage under pressure, and reports how much space is used. */
+export async function storageStatus(): Promise<{ persisted: boolean | null; usedMb: number | null; quotaMb: number | null }> {
+  try {
+    const persisted = navigator.storage?.persist ? await navigator.storage.persist() : null;
+    const est = navigator.storage?.estimate ? await navigator.storage.estimate() : null;
+    return { persisted, usedMb: est?.usage != null ? Math.round(est.usage / 1e5) / 10 : null, quotaMb: est?.quota != null ? Math.round(est.quota / 1e6) : null };
+  } catch {
+    return { persisted: null, usedMb: null, quotaMb: null };
+  }
 }
 
 export type Snapshot = { matchId: string; savedAt: string; lastSyncAt: string | null; data: unknown };

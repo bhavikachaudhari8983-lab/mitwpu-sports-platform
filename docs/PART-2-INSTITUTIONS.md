@@ -98,7 +98,7 @@ Status: **complete** (30 Nov 2026). Not committed or deployed yet. Part 3 (Tourn
 
 ## C. Database
 
-Migration `prisma/migrations/2_institutions` (Postgres) is **additive only**. Development and test databases were updated with `prisma db push`.
+Migration `prisma/migrations/02_institutions` (Postgres) is **additive only**. Development and test databases were updated with `prisma db push`.
 
 | Table | Purpose | Key constraints and indexes |
 |---|---|---|
@@ -230,7 +230,7 @@ Invitations appear in each institution's portal. The institution accepts, which 
 - Portal pages in `src/app/(staff)/portal/`: `page.tsx`, `institutions/[id]/page.tsx`, `delegations/[id]/page.tsx`
 - `src/app/(site)/institutions/join/page.tsx`
 - APIs listed in L
-- `prisma/migrations/2_institutions/migration.sql`
+- `prisma/migrations/02_institutions/migration.sql`
 - Tests: `tests/unit/institutions.test.ts`, `tests/e2e/institutions.mjs`, `tests/tour-institutions.mjs`
 - `docs/PART-2-INSTITUTIONS.md`
 

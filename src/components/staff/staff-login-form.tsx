@@ -9,15 +9,14 @@ import { Field, Input, fieldA11y } from "@/components/ui/field";
 import { Alert } from "@/components/ui/badge";
 import { staffLandingFor } from "@/lib/staff-home";
 
-const DEMO = [
-  { role: "Super admin", email: "admin@mitwpu.example", password: "Admin@12345" },
-  { role: "Admin", email: "admin2@mitwpu.example", password: "Admin2@12345" },
-  { role: "Official", email: "official@mitwpu.example", password: "Official@12345" },
-  { role: "Medical", email: "medical@mitwpu.example", password: "Medical@12345" },
-  { role: "Coach", email: "coach@mitwpu.example", password: "Coach@12345" },
-];
+export type DemoAccount = { role: string; email: string; password: string };
 
-export function StaffLoginForm({ callbackUrl, demo, initialError }: { callbackUrl?: string; demo: boolean; initialError?: string }) {
+/**
+ * Staff sign-in. `demoAccounts` (the local seed's "tap to fill" list) is passed in by the server page only in demo mode,
+ * so no credential is ever part of the browser bundle or of a production page.
+ */
+export function StaffLoginForm({ callbackUrl, demoAccounts = [], initialError }: { callbackUrl?: string; demoAccounts?: DemoAccount[]; initialError?: string }) {
+  const demo = demoAccounts.length > 0;
   const router = useRouter();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -62,7 +61,7 @@ export function StaffLoginForm({ callbackUrl, demo, initialError }: { callbackUr
         <div className="rounded-xl border-2 border-dashed border-info/50 p-3 text-small">
           <p className="mb-2 font-semibold text-info-fg">Demo accounts (fictional) — tap to fill</p>
           <ul className="grid gap-1 sm:grid-cols-2">
-            {DEMO.map((d) => (
+            {demoAccounts.map((d) => (
               <li key={d.role}>
                 <button
                   type="button"

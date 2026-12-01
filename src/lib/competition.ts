@@ -6,12 +6,11 @@ import { audit, type Actor } from "./audit";
 import { ApiError } from "./api";
 import { FORMATS, UNIVERSITY_NAME, type Format } from "./constants";
 
-import { doubleElimination, groupStage, knockout, knockoutFromGroups, roundRobin, seedOrder, swissPairing, entrantKey, type Entrant, type PlannedMatch } from "./fixtures";
+import { knockout, knockoutFromGroups, swissPairing, entrantKey, type Entrant, type PlannedMatch } from "./fixtures";
 export type { Entrant } from "./fixtures";
 export { roundRobin, knockout } from "./fixtures";
 
 const NO_DIVISION = "";
-const divKey = (d: string | null | undefined) => d ?? NO_DIVISION;
 
 /** Institution shown on tables and the medal tally: a host-university school, or the outside college. */
 export function institutionOf(s: { school?: { name: string } | null; universityName?: string | null }): string {
@@ -28,7 +27,7 @@ async function loadEvent(eventId: string) {
 }
 
 /** Entry statuses that keep an entrant out of fixtures. */
-const EXCLUDED_ENTRY = ["REJECTED", "WITHDRAWN", "DISQUALIFIED", "WAITLISTED", "INCOMPLETE"];
+const EXCLUDED_ENTRY = ["REJECTED", "WITHDRAWN", "DISQUALIFIED", "WAITLISTED", "INCOMPLETE", "CANCELLED", "DRAFT", "STARTED"];
 
 /**
  * Who competes: approved teams for team sports; otherwise athletes whose profile is APPROVED (verified) and whose entry
@@ -55,120 +54,174 @@ const sideData = (e: Entrant | null, side: "home" | "away") =>
 const BRACKET_FORMATS = ["KNOCKOUT", "GROUPS_KNOCKOUT", "DOUBLE_ELIMINATION"];
 export const isKnockoutLike = (f: string | null | undefined) => !!f && BRACKET_FORMATS.includes(f);
 
-/** Creates planned matches (later rounds first so links resolve), applies byes, numbers matches. */
-async function createPlanned(eventId: string, planned: PlannedMatch[], venue: string | null, times: Map<string, Date>) {
+export type PlanMeta = { drawId?: string | null; createdById?: string | null };
+
+/**
+ * Creates planned matches (later rounds first so links resolve), applies byes, numbers matches. New fixtures start
+ * unscheduled and unpublished: times and courts come from scheduling (manual or automatic, with clash checks), and
+ * nobody outside the organisers sees them until the draw is published.
+ */
+export async function createPlanned(eventId: string, planned: PlannedMatch[], venue: string | null, meta: PlanMeta = {}) {
   const ids = new Map<string, string>();
+  const created: string[] = [];
   for (const m of [...planned].sort((a, b) => b.round - a.round)) {
-    const created = await prisma.match.create({
+    const row = await prisma.match.create({
       data: {
         eventId, division: m.division, round: m.round, roundLabel: m.roundLabel, slot: m.slot, bye: !!m.bye, group: m.group ?? null, bracket: m.bracket ?? null,
         ...sideData(m.home, "home"), ...sideData(m.away, "away"),
-        scheduledAt: times.get(`${m.round}:${divKey(m.division)}`) ?? null, venue,
+        scheduledAt: null, venue, stage: m.stage ?? null, drawId: meta.drawId ?? null, createdById: meta.createdById ?? null,
         nextMatchId: m.nextKey ? ids.get(m.nextKey) ?? null : null, nextSide: m.nextSide ?? null,
         loserNextMatchId: m.loserNextKey ? ids.get(m.loserNextKey) ?? null : null, loserNextSide: m.loserNextSide ?? null,
         resultStatus: "NONE",
       },
     });
-    ids.set(m.key, created.id);
+    ids.set(m.key, row.id);
+    created.push(row.id);
   }
-  // Byes: the present side goes straight through (a bye is a confirmed walkover).
-  for (const m of await prisma.match.findMany({ where: { eventId, bye: true, status: "SCHEDULED" } })) {
+  // Byes: the present side goes straight through. Recorded as a bye (never as a played result).
+  for (const m of await prisma.match.findMany({ where: { id: { in: created }, bye: true, status: "SCHEDULED" } })) {
     const winner = m.homeTeamId || m.homeStudentId ? "HOME" : "AWAY";
-    await prisma.match.update({ where: { id: m.id }, data: { status: "WALKOVER", winner, resultStatus: "CONFIRMED" } });
+    await prisma.match.update({ where: { id: m.id }, data: { status: "WALKOVER", opStatus: "RESULT_APPROVED", winner, resultStatus: "CONFIRMED", statusReason: "Bye" } });
     await advance(m.id);
   }
-  // Printed match numbers in playing order.
-  const all = await prisma.match.findMany({ where: { eventId }, orderBy: [{ round: "asc" }, { group: "asc" }, { division: "asc" }, { slot: "asc" }], select: { id: true } });
-  for (let i = 0; i < all.length; i++) await prisma.match.update({ where: { id: all[i].id }, data: { matchNumber: i + 1 } });
-}
-
-function timetable(ev: { periods: number | null; periodMinutes: number | null; eventDate: string | null; breakMinutes?: number | null }, planned: PlannedMatch[], startAt?: Date | null) {
-  const slotMinutes = (ev.periods && ev.periodMinutes ? ev.periods * ev.periodMinutes + 20 : 45) + (ev.breakMinutes ?? 0);
-  const start = startAt ?? (ev.eventDate ? new Date(`${ev.eventDate}T09:00:00+05:30`) : null);
-  const times = new Map<string, Date>();
-  let cursor = start ? start.getTime() : 0;
-  for (const m of [...planned].sort((a, b) => a.round - b.round || divKey(a.division).localeCompare(divKey(b.division)))) {
-    const k = `${m.round}:${divKey(m.division)}`;
-    if (!times.has(k) && start) {
-      times.set(k, new Date(cursor));
-      cursor += slotMinutes * 60_000;
-    }
-  }
-  return times;
+  // Printed match numbers in playing order (continuing after any earlier stage).
+  const prior = await prisma.match.aggregate({ where: { eventId, id: { notIn: created } }, _max: { matchNumber: true } });
+  const all = await prisma.match.findMany({ where: { id: { in: created } }, orderBy: [{ round: "asc" }, { group: "asc" }, { division: "asc" }, { bracket: "asc" }, { slot: "asc" }], select: { id: true } });
+  const base = prior._max.matchNumber ?? 0;
+  for (let i = 0; i < all.length; i++) await prisma.match.update({ where: { id: all[i].id }, data: { matchNumber: base + i + 1 } });
+  return created;
 }
 
 /**
- * Replaces the fixture list from the confirmed entrants. Refused once any match has started, so results are never
- * lost. GROUPS_KNOCKOUT creates the group stage (the knockout follows with generateKnockoutStage); SWISS creates
- * round 1 (later rounds with generateNextSwissRound).
+ * Creates a draft draw (readiness-checked entrants, recorded random seed) and its fixtures. Kept for existing callers;
+ * the full workflow (approve, lock, publish, redraw with history) is in src/lib/draws.ts.
  */
 export async function generateFixtures(eventId: string, actor: Actor, ip: string | null) {
-  const ev = await loadEvent(eventId);
-  if (!ev.format || ev.format === "RACE") throw new ApiError(400, "Choose a match format first. Ranked-results events don't have fixtures.");
-  if (await prisma.match.count({ where: { eventId, status: { in: ["LIVE", "COMPLETED"] }, bye: false } })) throw new ApiError(409, "Matches have already been played. Fixtures can't be regenerated.");
-  const entrants = await entrantsFor(eventId);
-  const byDiv = new Map<string, Entrant[]>();
-  for (const e of entrants) byDiv.set(divKey(e.division), [...(byDiv.get(divKey(e.division)) ?? []), e]);
-  const planned: PlannedMatch[] = [];
-  const groupAssign: Array<{ e: Entrant; group: string }> = [];
-  for (const [d, raw] of byDiv.entries()) {
-    if (raw.length < 2) continue;
-    const list = seedOrder(raw, ev.seeding);
-    const div = d || null;
-    try {
-      switch (ev.format) {
-        case "LEAGUE": planned.push(...roundRobin(list, div)); break;
-        case "KNOCKOUT": planned.push(...knockout(list, div)); break;
-        case "DOUBLE_ELIMINATION": planned.push(...doubleElimination(list, div)); break;
-        case "SWISS": planned.push(...swissPairing(list, new Set(), new Set(), 1, div)); break;
-        case "GROUPS_KNOCKOUT": {
-          const g = groupStage(list, div, ev.groupCount ?? 2);
-          planned.push(...g.matches);
-          for (const [name, members] of Object.entries(g.groups)) for (const e of members) groupAssign.push({ e, group: name });
-          break;
-        }
-      }
-    } catch (err) {
-      throw new ApiError(400, (err as Error).message);
-    }
-  }
-  if (!planned.length) throw new ApiError(400, ev.sport.isTeam ? "At least two approved teams are needed." : "At least two verified athletes with active entries are needed (per weight class).");
-
-  await prisma.match.deleteMany({ where: { eventId } });
-  await createPlanned(eventId, planned, ev.venue, timetable(ev, planned));
-  for (const { e, group } of groupAssign) if (e.teamId) await prisma.team.update({ where: { id: e.teamId }, data: { group } });
-  await prisma.event.update({ where: { id: eventId }, data: { resultsFinal: false } });
-  await prisma.placing.deleteMany({ where: { eventId } });
-  const real = planned.filter((m) => !m.bye).length;
-  await audit({ actor, action: "FIXTURES_GENERATED", entityType: "Event", entityId: eventId, summary: `Fixtures generated for ${ev.name}: ${real} matches (${ev.format.toLowerCase().replace("_", " ")}, ${ev.seeding.toLowerCase()} seeding, ${entrants.length} entrants)`, ip });
-  return real;
+  const { createDraw } = await import("./draws");
+  const d = await createDraw(eventId, {}, actor, ip, { canApprove: actor.type === "STAFF" && ["SUPER_ADMIN", "ADMIN"].includes(actor.role) });
+  return d.matches;
 }
 
-/** Groups → knockout: once every group match counts (confirmed), builds the knockout from the group tables. */
-export async function generateKnockoutStage(eventId: string, actor: Actor, ip: string | null) {
+/** The event's current (not superseded) draw, if any. New stages attach to it and wait for publication. */
+async function currentDrawId(eventId: string) {
+  const d = await prisma.draw.findFirst({ where: { eventId, status: { not: "SUPERSEDED" } }, orderBy: { version: "desc" }, select: { id: true } });
+  return d?.id ?? null;
+}
+
+/** A tie the configured tie-breakers can't separate at a qualification boundary. The organiser must decide it. */
+export type UnresolvedTie = { id: string; division: string | null; group: string | null; position: number; entrants: Array<{ key: string; name: string }>; text: string };
+
+function headToHeadPts(ms: MatchWithSides[], a: string, b: string, pw: number, pd: number) {
+  let pa = 0, pb = 0;
+  for (const m of ms) {
+    if (!countsInStandings(m)) continue;
+    const h = sideOf(m, "HOME"), w = sideOf(m, "AWAY");
+    if (!h || !w || !new Set([h.key, w.key]).has(a) || !new Set([h.key, w.key]).has(b)) continue;
+    const aHome = h.key === a;
+    if (m.winner === "DRAW") { pa += pd; pb += pd; } else if ((m.winner === "HOME") === aHome) pa += pw; else pb += pw;
+  }
+  return [pa, pb];
+}
+const sameRecord = (x: StandingRow, y: StandingRow) => x.pts === y.pts && x.f - x.a === y.f - y.a && x.f === y.f && x.w === y.w;
+
+/**
+ * The qualifiers of a group stage: the top N of each group, plus (optionally) the best K third-placed entrants across
+ * groups. Ties at a boundary that no tie-breaker separates are returned as unresolved unless the organiser has given
+ * an order for them (`tieOrder[tie.id]` = entrant keys, best first).
+ */
+export function groupQualifiers(groupMatches: MatchWithSides[], ev: { pointsWin: number; pointsDraw: number; tieBreakers: string | null; qualifiersPerGroup: number | null }, bestThirds: number, tieOrder: Record<string, string[]> = {}) {
+  const perGroup = ev.qualifiersPerGroup ?? 2;
+  const ties: UnresolvedTie[] = [];
+  const out = new Map<string | null, { groups: Record<string, StandingRow[]>; thirds: StandingRow[] }>();
+  const reorder = (rows: StandingRow[], from: number, id: string) => {
+    const order = tieOrder[id];
+    if (!order) return false;
+    const block = rows.slice(from).filter((r) => order.includes(r.key));
+    if (block.length < 2) return false;
+    block.sort((a, b) => order.indexOf(a.key) - order.indexOf(b.key));
+    const rest = rows.slice(from).filter((r) => !order.includes(r.key));
+    rows.splice(from, rows.length - from, ...block, ...rest);
+    return true;
+  };
+  for (const d of [...new Set(groupMatches.map((m) => m.division ?? null))]) {
+    const groups: Record<string, StandingRow[]> = {};
+    for (const g of [...new Set(groupMatches.filter((m) => (m.division ?? null) === d).map((m) => m.group as string))].sort()) {
+      const ms = groupMatches.filter((m) => m.group === g && (m.division ?? null) === d);
+      const table = standings(ms, ev.pointsWin, ev.pointsDraw, ev.tieBreakers?.split(","));
+      const boundaries = [perGroup, ...(bestThirds > 0 ? [perGroup + 1] : [])];
+      for (const b of boundaries) {
+        const x = table[b - 1], y = table[b];
+        if (!x || !y || !sameRecord(x, y)) continue;
+        const [hx, hy] = headToHeadPts(ms, x.key, y.key, ev.pointsWin, ev.pointsDraw);
+        if (hx !== hy) continue;
+        const start = table.findIndex((r) => sameRecord(r, x));
+        const tied = table.filter((r) => sameRecord(r, x));
+        const id = `${d ?? ""}|${g}|${b}`;
+        if (!reorder(table, start, id)) ties.push({ id, division: d, group: g, position: b, entrants: tied.map((r) => ({ key: r.key, name: r.name })), text: `Group ${g}${d ? ` (${d})` : ""}: ${tied.map((r) => r.name).join(", ")} are level on every tie-breaker for place ${b}.` });
+      }
+      groups[g] = table;
+    }
+    let thirds: StandingRow[] = [];
+    if (bestThirds > 0) {
+      thirds = Object.values(groups).map((t) => t[perGroup]).filter((r): r is StandingRow => !!r)
+        .sort((a, b) => b.pts - a.pts || (b.f - b.a) - (a.f - a.a) || b.f - a.f || b.w - a.w || a.name.localeCompare(b.name));
+      const x = thirds[bestThirds - 1], y = thirds[bestThirds];
+      const id = `${d ?? ""}|thirds`;
+      if (x && y && sameRecord(x, y) && !reorder(thirds, thirds.findIndex((r) => sameRecord(r, x)), id)) {
+        const tied = thirds.filter((r) => sameRecord(r, x));
+        ties.push({ id, division: d, group: null, position: bestThirds, entrants: tied.map((r) => ({ key: r.key, name: r.name })), text: `Best ${ordinal(perGroup + 1)}-placed${d ? ` (${d})` : ""}: ${tied.map((r) => r.name).join(", ")} are level for the last qualifying place.` });
+      }
+      thirds = thirds.slice(0, bestThirds);
+    }
+    out.set(d, { groups, thirds });
+  }
+  return { perGroup, byDivision: out, ties };
+}
+const ordinal = (n: number) => `${n}${n === 1 ? "st" : n === 2 ? "nd" : n === 3 ? "rd" : "th"}`;
+
+/**
+ * Groups → knockout: once every group match counts (confirmed), builds the knockout from the group tables (top N of
+ * each group, plus the best third-placed entrants when configured). Unresolved ties stop it until the organiser orders
+ * them (with a reason, kept in the audit record). The new fixtures join the current draw unpublished.
+ */
+export async function generateKnockoutStage(eventId: string, actor: Actor, ip: string | null, opts: { tieOrder?: Record<string, string[]>; reason?: string | null } = {}) {
   const ev = await loadEvent(eventId);
   if (ev.format !== "GROUPS_KNOCKOUT") throw new ApiError(400, "This event isn't groups-then-knockout.");
+  const { formatOptionsOf } = await import("./draws");
+  const fo = formatOptionsOf(ev.formatOptions);
   const matches = await matchesFor(eventId);
   const groupMatches = matches.filter((m) => m.group);
   if (!groupMatches.length) throw new ApiError(409, "Generate the group stage first.");
   if (matches.some((m) => !m.group)) throw new ApiError(409, "The knockout stage already exists.");
-  const open = groupMatches.filter((m) => !m.bye && !countsInStandings(m));
+  const open = groupMatches.filter((m) => !m.bye && !countsInStandings(m) && m.status !== "CANCELLED");
   if (open.length) throw new ApiError(409, `${open.length} group match(es) aren't finished and confirmed yet.`);
-  const perGroup = ev.qualifiersPerGroup ?? 2;
+  const q = groupQualifiers(groupMatches, ev, fo.bestThirdPlaces ?? 0, opts.tieOrder ?? {});
+  if (q.ties.length) throw new ApiError(409, `Unresolved tie${q.ties.length > 1 ? "s" : ""}: ${q.ties.map((t) => t.text).join(" ")} Decide the order on the fixtures page.`, { ties: JSON.stringify(q.ties) });
+  if (opts.tieOrder && Object.keys(opts.tieOrder).length && !(opts.reason && opts.reason.trim().length >= 5)) throw new ApiError(400, "Give a reason for deciding the tie (at least 5 characters).", { reason: "Required" });
   const planned: PlannedMatch[] = [];
-  const divisions = [...new Set(groupMatches.map((m) => m.division ?? null))];
   const maxRound = Math.max(...groupMatches.map((m) => m.round));
-  for (const d of divisions) {
-    const qualifiers: Record<string, Entrant[]> = {};
-    for (const g of [...new Set(groupMatches.filter((m) => (m.division ?? null) === d).map((m) => m.group as string))].sort()) {
-      const table = standings(groupMatches.filter((m) => m.group === g && (m.division ?? null) === d), ev.pointsWin, ev.pointsDraw, ev.tieBreakers?.split(","));
-      qualifiers[g] = table.slice(0, perGroup).map((r) => ({ teamId: r.teamId, studentId: r.studentId, name: r.name, institution: r.institution, division: d }));
+  const toEntrant = (r: StandingRow, d: string | null): Entrant => ({ teamId: r.teamId, studentId: r.studentId, name: r.name, institution: r.institution, division: d });
+  const { applyRoundNames, withThirdPlace } = await import("./fixtures");
+  for (const [d, { groups, thirds }] of q.byDivision) {
+    let ko: PlannedMatch[];
+    if (thirds.length) {
+      // Winners first, then runners-up, …, then the best thirds: bracket order keeps the strongest apart longest.
+      const seeded: Entrant[] = [];
+      for (let p = 0; p < q.perGroup; p++) for (const g of Object.keys(groups).sort()) if (groups[g][p]) seeded.push(toEntrant(groups[g][p], d));
+      seeded.push(...thirds.map((r) => toEntrant(r, d)));
+      ko = knockout(seeded.map((e, i) => ({ ...e, seed: i + 1 })), d, { keyPrefix: "kos:", roundOffset: maxRound });
+    } else {
+      const qualifiers: Record<string, Entrant[]> = {};
+      for (const g of Object.keys(groups)) qualifiers[g] = groups[g].slice(0, q.perGroup).map((r) => toEntrant(r, d));
+      ko = knockoutFromGroups(qualifiers, q.perGroup, d, maxRound);
     }
-    planned.push(...knockoutFromGroups(qualifiers, perGroup, d, maxRound));
+    ko.forEach((m) => { m.stage = "KNOCKOUT"; });
+    if (fo.thirdPlaceMatch) ko = withThirdPlace(ko, d);
+    planned.push(...applyRoundNames(ko, fo.roundNames));
   }
-  const last = matches.reduce((t, m) => (m.scheduledAt && m.scheduledAt > t ? m.scheduledAt : t), new Date(0));
-  await createPlanned(eventId, planned, ev.venue, timetable(ev, planned, last.getTime() ? new Date(last.getTime() + 24 * 3600_000) : null));
-  await audit({ actor, action: "FIXTURES_GENERATED", entityType: "Event", entityId: eventId, summary: `Knockout stage generated for ${ev.name}: top ${perGroup} of each group, ${planned.filter((m) => !m.bye).length} matches`, ip });
+  await createPlanned(eventId, planned, ev.venue, { drawId: await currentDrawId(eventId), createdById: actor.type === "STAFF" ? actor.id : null });
+  const decided = opts.tieOrder && Object.keys(opts.tieOrder).length ? ` Ties decided by the organiser: ${Object.entries(opts.tieOrder).map(([k, v]) => `${k} → ${v.join(" > ")}`).join("; ")}. Reason: ${opts.reason}` : "";
+  await audit({ actor, action: "FIXTURES_GENERATED", entityType: "Event", entityId: eventId, summary: `Knockout stage generated for ${ev.name}: top ${q.perGroup} of each group${fo.bestThirdPlaces ? ` + best ${fo.bestThirdPlaces} third-placed` : ""}, ${planned.filter((m) => !m.bye).length} matches (unpublished).${decided}`, ip });
 }
 
 /** Swiss: pairs the next round from the current standings (only once the current round is confirmed). */
@@ -195,9 +248,9 @@ export async function generateNextSwissRound(eventId: string, actor: Actor, ip: 
     }
     planned.push(...swissPairing(ranked, prev, hadBye, current + 1, d));
   }
-  const last = matches.reduce((t, m) => (m.scheduledAt && m.scheduledAt > t ? m.scheduledAt : t), new Date(0));
-  await createPlanned(eventId, planned, ev.venue, timetable(ev, planned, last.getTime() ? new Date(last.getTime() + 3600_000) : null));
-  await audit({ actor, action: "FIXTURES_GENERATED", entityType: "Event", entityId: eventId, summary: `Swiss round ${current + 1} paired for ${ev.name}`, ip });
+  planned.forEach((m) => { m.stage = "SWISS"; });
+  await createPlanned(eventId, planned, ev.venue, { drawId: await currentDrawId(eventId), createdById: actor.type === "STAFF" ? actor.id : null });
+  await audit({ actor, action: "FIXTURES_GENERATED", entityType: "Event", entityId: eventId, summary: `Swiss round ${current + 1} paired for ${ev.name} (unpublished until the organiser publishes it)`, ip });
 }
 
 /** Knockout: put the winner of a finished match into the next one. */
@@ -243,7 +296,7 @@ export async function recordResult(matchId: string, input: ResultInput, actor: A
   let winner: "HOME" | "AWAY" | "DRAW";
   if (input.walkover) winner = input.walkover;
   else if (input.homeScore !== input.awayScore) winner = input.homeScore > input.awayScore ? "HOME" : "AWAY";
-  else if (isKnockoutLike(m.event.format)) {
+  else if (isKnockoutLike(m.event.format) && !m.group) { // group-stage matches may be drawn
     if (input.homeTiebreak == null || input.awayTiebreak == null || input.homeTiebreak === input.awayTiebreak) {
       throw new ApiError(400, m.event.shootout ? "It's a draw — enter the shoot-out score to decide the winner." : "Knockout matches need a winner. Turn on shoot-outs in the format, or correct the score.", { homeTiebreak: "Needed to break the tie" });
     }
@@ -262,6 +315,13 @@ export async function recordResult(matchId: string, input: ResultInput, actor: A
       confirmedById: actor.id, confirmedAt: new Date(), endedAt: m.endedAt ?? new Date(),
     },
   });
+  // Part 9: an organiser's entry from the paper scoresheet is itself the approval (fixtures.manage); it is recorded as
+  // an approved result version, so the result history shows who entered it.
+  const version = ((await prisma.matchResult.aggregate({ where: { matchId }, _max: { version: true } }))._max.version ?? 0) + 1;
+  await prisma.matchResult.updateMany({ where: { matchId, status: { not: "SUPERSEDED" } }, data: { status: "SUPERSEDED" } });
+  await prisma.matchResult.create({ data: { matchId, version, resultType: input.walkover ? "WALKOVER" : winner === "DRAW" ? "DRAW" : input.homeScore === input.awayScore ? "TIEBREAK" : "NORMAL", homeScore: input.walkover ? null : input.homeScore, awayScore: input.walkover ? null : input.awayScore, homeTiebreak: input.homeTiebreak ?? null, awayTiebreak: input.awayTiebreak ?? null, winner, summary: input.walkover ? `walkover to ${input.walkover.toLowerCase()}` : `${input.homeScore}–${input.awayScore}`, notes: "Entered by the organiser from the scoresheet", status: "APPROVED", submittedById: actor.id, submittedByName: actor.name, reviewedById: actor.id, reviewedByName: actor.name, reviewedAt: new Date(), reviewNote: "Organiser's entry (paper scoresheet)" } });
+  const { recordOpFromLegacy } = await import("./match-ops");
+  await recordOpFromLegacy(matchId, "RESULT_APPROVED", actor, "Result entered by the organiser from the scoresheet");
   await advance(matchId);
   await audit({ actor, action: "MATCH_SCORED", entityType: "Match", entityId: matchId, summary: `${m.event.name} ${m.roundLabel}: ${input.walkover ? `walkover to ${input.walkover.toLowerCase()}` : `${input.homeScore}–${input.awayScore}`}${input.homeTiebreak != null && input.homeScore === input.awayScore ? ` (${input.homeTiebreak}–${input.awayTiebreak} tiebreak)` : ""}`, ip });
 }
@@ -416,9 +476,11 @@ export async function reopenResults(eventId: string, actor: Actor, ip: string | 
 export type TallyRow = { institution: string; gold: number; silver: number; bronze: number; total: number };
 
 /** Medals by institution across every finalised event. Team medals count once per team, not per player. */
-export async function medalTally(): Promise<TallyRow[]> {
+/** `publicOnly`: only events anyone may see (public tournaments or events without a tournament). */
+export async function medalTally(opts: { publicOnly?: boolean } = {}): Promise<TallyRow[]> {
+  const { PUBLIC_EVENT_WHERE } = opts.publicOnly ? await import("./public-portal") : { PUBLIC_EVENT_WHERE: {} };
   const placings = await prisma.placing.findMany({
-    where: { position: { lte: 3 }, event: { resultsFinal: true } },
+    where: { position: { lte: 3 }, event: { resultsFinal: true, ...PUBLIC_EVENT_WHERE } },
     include: { team: { include: { school: true } }, student: { select: { universityName: true, school: { select: { name: true } } } } },
   });
   const rows = new Map<string, TallyRow>();

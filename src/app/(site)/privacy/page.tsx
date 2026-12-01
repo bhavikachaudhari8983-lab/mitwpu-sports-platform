@@ -42,7 +42,7 @@ export default async function PrivacyPage() {
         <section>
           <h2>3. What we collect</h2>
           <div className="mt-4 overflow-x-auto rounded-xl border border-border">
-            <table className="w-full min-w-[36rem] text-left text-small">
+            <table className="table-fluid w-full min-w-[36rem] text-left text-small">
               <thead className="bg-surface-2">
                 <tr>
                   <th scope="col" className="p-3">Category</th>

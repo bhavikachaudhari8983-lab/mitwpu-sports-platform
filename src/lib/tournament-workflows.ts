@@ -256,6 +256,8 @@ export async function saveWizardStep(tournamentId: string | null, step: number, 
       if (!same) changed[k] = [old ?? null, v];
     }
     if (patch.name && patch.name !== before?.name) patch.slug = await uniqueSlugFor(patch.name as string, id);
+    // Part 10: keep the old public address so shared links redirect to the new one.
+    if (patch.slug && typeof before?.slug === "string" && patch.slug !== before.slug) { const oldSlug = before.slug; await prisma.tournamentSlug.upsert({ where: { slug: oldSlug }, create: { slug: oldSlug, tournamentId: id }, update: { tournamentId: id } }); }
     await prisma.tournament.update({ where: { id }, data: { ...patch, wizardStep: Math.max(cur!.t.wizardStep, step) } });
     for (const [k, [o, n]] of Object.entries(changed)) await logActivity(id, { category: k === "visibility" ? "VISIBILITY" : isDraft && step === 3 ? "DATE" : "EDITED", action: isDraft ? "Draft updated" : "Edited", field: k, oldValue: o, newValue: n }, actor);
     if (Object.keys(changed).length) await audit({ actor, action: "TOURNAMENT_CHANGED", entityType: "Tournament", entityId: id, summary: `Tournament updated (${Object.keys(changed).join(", ")})`, ip });
@@ -276,7 +278,8 @@ async function uniqueSlugFor(name: string, exceptId?: string) {
   for (let i = 0; i < 50; i++) {
     const slug = i === 0 ? base : `${base}-${i + 1}`;
     const hit = await prisma.tournament.findUnique({ where: { slug }, select: { id: true } });
-    if (!hit || hit.id === exceptId) return slug;
+    const old = await prisma.tournamentSlug.findUnique({ where: { slug }, select: { tournamentId: true } });
+    if ((!hit || hit.id === exceptId) && (!old || old.tournamentId === exceptId)) return slug;
   }
   throw new ApiError(409, "Choose a different name.");
 }
@@ -533,6 +536,9 @@ export async function cancelTournament(tournamentId: string, input: { reason: st
   const reason = reasonOf(input.reason);
   const impact = await impactCounts(tournamentId);
   await transitionTournament(tournamentId, "CANCELLED", { reason, actor, ip, cancel: { withdrawInvitations: input.withdrawInvitations !== false, cancelDelegations: input.cancelDelegations !== false } });
+  // Registrations are kept, marked cancelled with the reason (Part 5).
+  const { closeRegistrationsForTournament } = await import("./registration-review");
+  await closeRegistrationsForTournament(tournamentId, `Tournament cancelled: ${reason}`, actor);
   await logActivity(tournamentId, { category: "CANCELLATION", action: "Cancelled", reason, notes: input.notes, details: { impact, withdrawInvitations: input.withdrawInvitations !== false, cancelDelegations: input.cancelDelegations !== false, preserved: "registrations, delegations, teams, matches, scores, results, documents" } }, actor);
   const notification = await notifyTournament(tournamentId, "CANCELLED", `${t.name} is cancelled`, reason, actor);
   return { impact, notification };
@@ -549,8 +555,8 @@ export async function completionChecklist(tournamentId: string): Promise<Checkli
     prisma.match.count({ where: { ...inT, bye: false, status: { in: ["SCHEDULED", "LIVE", "POSTPONED"] } } }),
     prisma.match.count({ where: { ...inT, bye: false, status: { in: ["COMPLETED", "WALKOVER"] }, resultStatus: { in: ["PENDING_CONFIRMATION", "DISPUTED", "UNDER_REVIEW", "LIVE"] } } }),
     prisma.dispute.count({ where: { match: inT, status: "OPEN" } }),
-    prisma.registration.count({ where: { ...inT, status: { in: ["SUBMITTED", "PENDING_VERIFICATION", "INCOMPLETE"] } } }),
-    prisma.team.count({ where: { ...inT, status: { in: ["PENDING_VERIFICATION", "INCOMPLETE"] } } }),
+    prisma.registration.count({ where: { ...inT, status: { in: ["SUBMITTED", "PENDING_REVIEW", "PENDING_DOCUMENTS", "CORRECTION_REQUESTED", "RESUBMITTED", "PENDING_VERIFICATION", "INCOMPLETE"] } } }),
+    prisma.team.count({ where: { ...inT, status: { in: ["SUBMITTED", "PENDING_REVIEW", "PENDING_DOCUMENTS", "CORRECTION_REQUESTED", "RESUBMITTED", "PENDING_VERIFICATION"] } } }),
     prisma.delegation.count({ where: { tournamentId, status: { in: ["SUBMITTED", "PENDING_VERIFICATION", "CORRECTION_REQUESTED", "INCOMPLETE"] } } }),
     prisma.event.count({ where: { tournamentId, resultsFinal: true } }),
     prisma.event.count({ where: { tournamentId, active: true, OR: [{ matches: { some: {} } }, { format: "RACE" }] } }),

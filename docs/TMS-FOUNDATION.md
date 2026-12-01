@@ -17,7 +17,7 @@ Supabase is used as managed PostgreSQL + private storage. **Supabase Auth, Row L
 browsers never talk to Supabase directly; the app server holds the only credentials and enforces every permission
 (`src/lib/permissions.ts`). RLS would become necessary only if a client were given direct database access.
 
-**Migrations (production PostgreSQL):** `prisma/migrations/0_init` is the full current schema (46 tables) as a
+**Migrations (production PostgreSQL):** `prisma/migrations/00_init` is the full current schema (46 tables) as a
 PostgreSQL baseline. Production was created with `db push`, so it is marked as already applied once:
 `DATABASE_URL=<production> npm run db:baseline` (after first bringing it up to date with `prisma db push`, see §6).
 From then on every schema change gets a reviewed SQL file: `DATABASE_URL=<production or staging> npm run db:migration:new -- <name>`

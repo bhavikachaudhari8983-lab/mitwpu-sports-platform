@@ -5,7 +5,7 @@ export function MedalTable({ rows }: { rows: TallyRow[] }) {
   if (!rows.length) return <p className="text-muted">No medals yet. They appear once an event&apos;s results are finalised.</p>;
   return (
     <div className="overflow-x-auto">
-      <table className="w-full text-left text-small">
+      <table className="table-fluid w-full text-left text-small">
         <caption className="sr-only">Medal tally by institution</caption>
         <thead className="border-b border-border text-muted">
           <tr>

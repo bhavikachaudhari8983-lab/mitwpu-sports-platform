@@ -1,37 +1,24 @@
-// Entries (one athlete in one event, or one team in one event): statuses, registration numbers, history, waitlist.
-// A student's profile is verified once (identity, age, documents); each entry then has its own status, so an
-// organiser can waitlist one event, reject another and approve a third for the same athlete.
+// Entries (one athlete in one event). Since Part 5 every status change goes through the registration workflow
+// (registration-workflow.ts / registration-review.ts); this file keeps the older entry points used by the athlete
+// wizard, the desk and the admin athlete page, and maps them onto that workflow.
 // (Relative imports only.)
 import { randomBytes } from "node:crypto";
 import { prisma } from "./prisma";
 import { ApiError } from "./api";
-import { audit, type Actor } from "./audit";
-import { notifyStudent } from "./notifications";
+import type { Actor } from "./audit";
+import { REG_LABEL, REG_STATUSES, announce, canMove, findSubject, transition, type RegStatus, type Viewer } from "./registration-workflow";
 
-export const ENTRY_STATUSES = ["SUBMITTED", "PENDING_VERIFICATION", "APPROVED", "REJECTED", "INCOMPLETE", "WAITLISTED", "WITHDRAWN", "DISQUALIFIED"] as const;
-export type EntryStatus = (typeof ENTRY_STATUSES)[number];
-export const ENTRY_LABEL: Record<EntryStatus, string> = {
-  SUBMITTED: "Submitted", PENDING_VERIFICATION: "Pending verification", APPROVED: "Approved", REJECTED: "Rejected", INCOMPLETE: "Incomplete",
-  WAITLISTED: "Waitlisted", WITHDRAWN: "Withdrawn", DISQUALIFIED: "Disqualified",
-};
-
-/** Allowed moves. Reasons are required for every move that isn't a plain approval or submission. */
-const MOVES: Record<EntryStatus, readonly EntryStatus[]> = {
-  SUBMITTED: ["PENDING_VERIFICATION", "APPROVED", "REJECTED", "INCOMPLETE", "WAITLISTED", "WITHDRAWN"],
-  PENDING_VERIFICATION: ["APPROVED", "REJECTED", "INCOMPLETE", "WAITLISTED", "WITHDRAWN"],
-  INCOMPLETE: ["PENDING_VERIFICATION", "REJECTED", "WITHDRAWN"],
-  WAITLISTED: ["APPROVED", "REJECTED", "WITHDRAWN"],
-  APPROVED: ["WITHDRAWN", "DISQUALIFIED", "WAITLISTED"],
-  REJECTED: ["PENDING_VERIFICATION"], // reopened after a correction
-  WITHDRAWN: [],
-  DISQUALIFIED: [],
-};
+export const ENTRY_STATUSES = REG_STATUSES;
+export type EntryStatus = RegStatus;
+export const ENTRY_LABEL: Record<string, string> = { ...REG_LABEL, PENDING_VERIFICATION: "Pending review", INCOMPLETE: "Pending documents" };
+/** Moves offered on the admin athlete page (those needing more input — corrections, missing documents — are made on
+ *  the registration review page). */
+const DIRECT = new Set<string>(["APPROVED", "REJECTED", "WAITLISTED", "WITHDRAWN", "CANCELLED", "DISQUALIFIED", "PENDING_REVIEW"]);
 export function canMoveEntry(from: string, to: string): boolean {
-  return (MOVES[from as EntryStatus] ?? []).includes(to as EntryStatus);
+  return DIRECT.has(to) && canMove(from === "PENDING_VERIFICATION" ? "PENDING_REVIEW" : from === "INCOMPLETE" ? "PENDING_DOCUMENTS" : from, to);
 }
-const needsReason = (to: EntryStatus) => !["APPROVED", "PENDING_VERIFICATION"].includes(to);
 
-/** REG-26-XXXXXX, unique. */
+/** REG-26-XXXXXX / TEAM-26-XXXXXX, unique. */
 export async function newRegNumber(kind: "REG" | "TEAM" = "REG"): Promise<string> {
   const yy = String(new Date().getFullYear()).slice(2);
   for (let i = 0; i < 20; i++) {
@@ -42,70 +29,83 @@ export async function newRegNumber(kind: "REG" | "TEAM" = "REG"): Promise<string
   throw new ApiError(500, "Couldn't create a registration number. Try again.");
 }
 
-/** Gives registration numbers to entries that don't have one (on submission). */
-export async function ensureRegNumbers(studentId: string) {
-  for (const r of await prisma.registration.findMany({ where: { studentId, regNumber: null } })) {
-    await prisma.registration.update({ where: { id: r.id }, data: { regNumber: await newRegNumber() } });
+const asViewer = (a: Actor & { type: "STAFF" }): Viewer => ({ type: "STAFF", id: a.id, name: a.name, role: a.role });
+
+/** Staff decision on one entry (admin athlete page). Each move uses the workflow action with its own permission. */
+export async function setEntryStatus(registrationId: string, to: string, reason: string | null, actor: Actor & { type: "STAFF" }, ip: string | null) {
+  return decide("entry", registrationId, to, reason, actor, ip);
+}
+export async function decide(kind: "entry" | "team", id: string, to: string, reason: string | null, actor: Actor & { type: "STAFF" }, ip: string | null) {
+  const r = await import("./registration-review");
+  const v = asViewer(actor);
+  const why = reason?.trim() ?? "";
+  switch (to) {
+    case "APPROVED": return r.approveRegistration(kind, id, why || null, v, ip);
+    case "REJECTED": return r.rejectRegistration(kind, id, why, v, ip);
+    case "WAITLISTED": return r.waitlistRegistration(kind, id, why, v, ip);
+    case "WITHDRAWN": return r.withdrawOnBehalf(kind, id, why, v, ip);
+    case "CANCELLED": return r.cancelRegistration(kind, id, why, v, ip);
+    case "PENDING_REVIEW": return r.reopenRegistration(kind, id, why, v, ip);
+    case "DISQUALIFIED": return disqualify(kind, id, why, actor, ip);
+    default: throw new ApiError(409, "Use the registration review page for corrections and missing documents.");
   }
 }
-
-/** Organiser changes one entry's status, with history, audit and a message to the athlete. */
-export async function setEntryStatus(registrationId: string, to: EntryStatus, reason: string | null, actor: Actor & { type: "STAFF" }, ip: string | null) {
-  const r = await prisma.registration.findUnique({ where: { id: registrationId }, include: { event: { include: { sport: true } }, student: true } });
-  if (!r) throw new ApiError(404, "Entry not found");
-  if (r.status === to) return;
-  if (!canMoveEntry(r.status, to)) throw new ApiError(409, `An entry that is ${ENTRY_LABEL[r.status as EntryStatus] ?? r.status} can't become ${ENTRY_LABEL[to]}.`);
-  const why = reason?.trim() || null;
-  if (needsReason(to) && (!why || why.length < 5)) throw new ApiError(400, "Give a reason (at least 5 characters). The athlete sees it.", { reason: "Required" });
-  if (to === "APPROVED") {
-    if (r.student.status !== "APPROVED") throw new ApiError(409, "Verify and approve the athlete's profile first. Unverified athletes can't be approved into an event.");
-    if (r.event.maxEntries != null) {
-      const approved = await prisma.registration.count({ where: { eventId: r.eventId, status: "APPROVED" } });
-      if (approved >= r.event.maxEntries) throw new ApiError(409, `${r.event.name} is full (${r.event.maxEntries}). Waitlist this entry instead.`);
-    }
-  }
-  if (to === "DISQUALIFIED") {
-    const live = await prisma.match.count({ where: { eventId: r.eventId, status: "LIVE", OR: [{ homeStudentId: r.studentId }, { awayStudentId: r.studentId }] } });
-    if (live) throw new ApiError(409, "This athlete is in a live match. Finish or interrupt it first.");
-  }
-  await prisma.$transaction([
-    prisma.registration.update({ where: { id: r.id }, data: { status: to, statusReason: why } }),
-    prisma.registrationHistory.create({ data: { registrationId: r.id, fromStatus: r.status, toStatus: to, reason: why, actorId: actor.id, actorName: actor.name } }),
-  ]);
-  await audit({ actor, action: "STATUS_CHANGED", studentId: r.studentId, entityType: "Registration", entityId: r.id, summary: `${r.event.sport.name} · ${r.event.name}: entry ${ENTRY_LABEL[r.status as EntryStatus] ?? r.status} → ${ENTRY_LABEL[to]}`, before: { status: r.status }, after: { status: to }, reason: why, ip });
-  await notifyStudent(r.studentId, "ENTRY_STATUS", {
-    title: `${r.event.sport.name} · ${r.event.name}: ${ENTRY_LABEL[to]}`,
-    body: `Your entry${r.regNumber ? ` ${r.regNumber}` : ""} is now ${ENTRY_LABEL[to].toLowerCase()}.${why ? ` Reason: ${why}` : ""}`,
-    link: "/status",
-  });
-  // A place opened up: tell the organiser the first waitlisted entry can be approved (never approved automatically).
-  if ((to === "WITHDRAWN" || to === "DISQUALIFIED" || to === "REJECTED") && r.status === "APPROVED") {
-    const next = await prisma.registration.findFirst({ where: { eventId: r.eventId, status: "WAITLISTED" }, orderBy: { createdAt: "asc" } });
-    if (next) await audit({ actor: { type: "SYSTEM" }, action: "STATUS_CHANGED", entityType: "Registration", entityId: next.id, studentId: next.studentId, summary: `A place opened in ${r.event.name}: the first waitlisted entry can now be approved` });
-  }
+/** Competition decision (not a registration review): an approved entrant is disqualified. */
+async function disqualify(kind: "entry" | "team", id: string, reason: string, actor: Actor & { type: "STAFF" }, ip: string | null) {
+  const s = await findSubject(kind, id);
+  if (!s) throw new ApiError(404, "Entry not found");
+  const { assertReviewer } = await import("./registration-workflow");
+  await assertReviewer(s, asViewer(actor), "registrations.reject");
+  const live = await prisma.match.count({ where: { eventId: s.eventId, status: "LIVE", ...(kind === "entry" ? { OR: [{ homeStudentId: s.studentId }, { awayStudentId: s.studentId }] } : { OR: [{ homeTeamId: id }, { awayTeamId: id }] }) } });
+  if (live) throw new ApiError(409, "This entrant is in a live match. Finish or interrupt it first.");
+  await transition(s, "DISQUALIFIED", { actor, reason, ip });
 }
 
-/** When an athlete's profile is approved, entries waiting for verification become APPROVED (or WAITLISTED if full). */
+/** When an athlete's profile is approved at the desk, their entries' eligibility step is complete (registration-review). */
 export async function approveEntriesAfterVerification(studentId: string, actor: Actor & { type: "STAFF" }) {
-  const regs = await prisma.registration.findMany({ where: { studentId, status: { in: ["SUBMITTED", "PENDING_VERIFICATION"] } }, include: { event: true } });
-  for (const r of regs) {
-    let to: EntryStatus = "APPROVED";
-    if (r.event.maxEntries != null && (await prisma.registration.count({ where: { eventId: r.eventId, status: "APPROVED" } })) >= r.event.maxEntries) to = "WAITLISTED";
-    await prisma.$transaction([
-      prisma.registration.update({ where: { id: r.id }, data: { status: to, statusReason: to === "WAITLISTED" ? "Event full: you're on the waitlist" : null } }),
-      prisma.registrationHistory.create({ data: { registrationId: r.id, fromStatus: r.status, toStatus: to, reason: "Profile verified and approved", actorId: actor.id, actorName: actor.name } }),
-    ]);
-  }
+  const { onProfileApproved } = await import("./registration-review");
+  await onProfileApproved(studentId, actor);
 }
 
-/** On submission: entries get numbers and wait for verification. */
-export async function entriesSubmitted(studentId: string) {
-  await ensureRegNumbers(studentId);
-  const regs = await prisma.registration.findMany({ where: { studentId, status: "SUBMITTED" } });
-  for (const r of regs) {
-    await prisma.$transaction([
-      prisma.registration.update({ where: { id: r.id }, data: { status: "PENDING_VERIFICATION" } }),
-      prisma.registrationHistory.create({ data: { registrationId: r.id, fromStatus: "SUBMITTED", toStatus: "PENDING_VERIFICATION", reason: "Registration submitted", actorName: "System" } }),
-    ]);
+/**
+ * The athlete wizard submits the events picked in it. Each entry is checked against its tournament's capacity under the
+ * tournament lock: it takes a place (pending review), goes on the waitlist when full and the tournament has one, or the
+ * whole submission is refused before anything changes.
+ */
+export async function entriesSubmitted(studentId: string, actor: Actor = { type: "SYSTEM" }) {
+  const { contextOf, capacityProblem, lockTournament, windowState } = await import("./registration-rules");
+  const st = await prisma.student.findUnique({ where: { id: studentId }, select: { institutionId: true } });
+  const regs = await prisma.registration.findMany({ where: { studentId, status: { in: ["DRAFT", "STARTED", "SUBMITTED"] } }, include: { event: true }, orderBy: { eventId: "asc" } });
+  const tids = [...new Set(regs.map((r) => r.event.tournamentId).filter((x): x is string => !!x))].sort();
+  const ctxs = new Map(await Promise.all(tids.map(async (t) => [t, await contextOf(t)] as const)));
+  const numbers = new Map(await Promise.all(regs.map(async (r) => [r.id, r.regNumber ?? (await newRegNumber())] as const)));
+  const now = new Date();
+  const moves = await prisma.$transaction(async (tx) => {
+    for (const t of tids) await lockTournament(tx, t);
+    const out: Array<{ id: string; from: RegStatus; to: RegStatus }> = [];
+    for (const r of regs) {
+      const tid = r.event.tournamentId;
+      await tx.registration.update({ where: { id: r.id }, data: { tournamentId: tid, institutionId: r.institutionId ?? st?.institutionId ?? null, type: "INDIVIDUAL" } });
+      const s = (await findSubject("entry", r.id, tx))!;
+      const ctx = tid ? ctxs.get(tid)! : null;
+      const full = ctx ? await capacityProblem(tx, ctx, s, s.event.maxEntries) : null;
+      if (full && !ctx!.reg.waitlistEnabled) throw new ApiError(409, `${s.event.name}: ${full} Choose another event.`, { [`sports.${r.eventId}`]: full });
+      const data = { submittedAt: now, regNumber: numbers.get(r.id)!, configVersion: ctx?.version ?? null, late: ctx ? windowState(ctx, now).late : false };
+      if (s.status === "SUBMITTED") s.status = "DRAFT"; // stored default of the older wizard
+      if (full) {
+        await transition(s, "WAITLISTED", { actor, reason: `${full} You're on the waitlist.`, data: { ...data, waitlistedAt: now }, tx });
+        out.push({ id: r.id, from: "DRAFT", to: "WAITLISTED" });
+      } else {
+        await transition(s, "SUBMITTED", { actor, data, tx, notes: "Submitted with the athlete profile" });
+        await transition(s, "PENDING_REVIEW", { actor: { type: "SYSTEM" }, tx, notes: "Waiting for verification" });
+      }
+    }
+    return out;
+  }, { timeout: 20_000 });
+  for (const m of moves) {
+    const s = await findSubject("entry", m.id);
+    if (s) await announce(s, m.from, m.to, { actor });
   }
+  // Part 6: verification cases for the tournaments entered.
+  await (await import("./verification")).syncStudent(studentId, { actor, quiet: true });
 }

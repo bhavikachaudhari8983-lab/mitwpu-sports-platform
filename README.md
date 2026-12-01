@@ -28,9 +28,13 @@ npm run dev            # http://localhost:3000
 | `npm run db:seed` | Clears all tables and uploads, then loads demo data |
 | `npm run db:reset` | Force-resets the schema and reseeds |
 
-## Demo accounts (all fictional)
+## Demo accounts (all fictional) — LOCAL DEVELOPMENT ONLY
 
-**Staff** (`/staff/login`; the login page also has tap-to-fill buttons in demo mode)
+> These passwords exist only in a database you seed **on your own computer** (`npm run db:seed`). The hosted
+> demonstration at https://mitwpu-sports-platform.vercel.app uses a separate synthetic database, `DEMO_MODE=false`
+> and different, private passwords that are never committed. Never seed a hosted database with these.
+
+**Staff** (`/staff/login`; locally the login page also has tap-to-fill buttons in demo mode)
 
 | Role | Email | Password |
 |---|---|---|

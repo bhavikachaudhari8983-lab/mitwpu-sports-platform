@@ -359,7 +359,7 @@ export type MatchView = {
 };
 
 /** Options for scheduling a match: open courts, officials who can be assigned, the event's default match length. */
-export type ManageOptions = { courts: Array<{ id: string; label: string }>; officials: Array<{ id: string; label: string }>; defaultMinutes: number; knockout: boolean };
+export type ManageOptions = { canManageVenues?: boolean; courts: Array<{ id: string; label: string }>; officials: Array<{ id: string; label: string }>; defaultMinutes: number; knockout: boolean };
 
 /** ISO time → "YYYY-MM-DDTHH:mm" in Indian time, for <input type="datetime-local">. */
 const toIstInput = (iso: string | null) => (iso ? new Date(new Date(iso).getTime() + 5.5 * 3600_000).toISOString().slice(0, 16) : "");
@@ -421,7 +421,7 @@ function MatchManage({ eventId, m, manage, onDone }: { eventId: string; m: Match
       )}
       {manage.courts.length === 0 && m.status !== "CANCELLED" && (
         <p className="text-small text-muted">
-          No courts yet. <Link href="/admin/venues" className="font-semibold underline underline-offset-4">Add venues and courts</Link> to schedule matches onto them.
+          No courts yet. {manage.canManageVenues ? <><Link href="/admin/venues" className="font-semibold underline underline-offset-4">Add venues and courts</Link> to schedule matches onto them.</> : "A platform administrator adds venues and courts; ask the sports office to add them before scheduling."}
         </p>
       )}
       <div className="grid gap-3 sm:grid-cols-2">

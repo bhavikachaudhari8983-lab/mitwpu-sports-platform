@@ -6,6 +6,7 @@ import { ApiError } from "./api";
 import { audit, type Actor } from "./audit";
 import { notifyStudent } from "./notifications";
 
+/** "AIU" stays only so older recorded decisions still display; it is never required automatically (Part 4). */
 export const CHECK_ITEMS = ["IDENTITY", "AGE", "INSTITUTION", "STUDENT_STATUS", "ELIGIBILITY", "DOCUMENTS", "CATEGORY", "PAYMENT", "AIU"] as const;
 export type CheckItem = (typeof CHECK_ITEMS)[number];
 export const CHECK_ITEM_LABEL: Record<CheckItem, string> = {
@@ -17,20 +18,34 @@ export const CHECK_ITEM_LABEL: Record<CheckItem, string> = {
   DOCUMENTS: "Required documents uploaded and legible",
   CATEGORY: "Category (gender / age / weight)",
   PAYMENT: "Entry fee received",
-  AIU: "AIU Student ID and card checked",
+  AIU: "AIU Student ID and card checked (older records)",
 };
 export const DECISIONS = ["PASSED", "FAILED", "CORRECTION_REQUESTED", "RESUBMITTED", "OVERRIDDEN"] as const;
 export type Decision = (typeof DECISIONS)[number];
 
 export type ChecklistRow = { item: CheckItem; label: string; required: boolean; status: Decision | "PENDING"; notes: string | null; by: string | null; at: Date | null; history: Array<{ status: string; notes: string | null; by: string; at: Date }> };
 
-/** Which items must pass for this athlete, from their tournaments (AIU scope, entry fee). */
+/** How configured criteria map onto the desk's checklist items. */
+const CATEGORY_ITEM: Record<string, CheckItem> = { IDENTITY: "IDENTITY", AGE: "AGE", INSTITUTION: "INSTITUTION", STUDENT_STATUS: "STUDENT_STATUS", PHYSICAL: "CATEGORY", ACADEMIC: "ELIGIBILITY", PARTICIPATION: "ELIGIBILITY", OTHER: "ELIGIBILITY" };
+const BASELINE: CheckItem[] = ["IDENTITY", "AGE", "INSTITUTION", "STUDENT_STATUS", "DOCUMENTS", "CATEGORY"];
+
+/**
+ * Which items must pass for this athlete: generated from the configured settings of the tournaments they entered
+ * (Part 4). A tournament whose settings configure nothing keeps the long-standing baseline desk checks. Nothing is
+ * required because of a governing body or scope alone; payment only when the tournament charges a fee.
+ */
 async function requiredItems(studentId: string): Promise<Set<CheckItem>> {
-  const req = new Set<CheckItem>(["IDENTITY", "AGE", "INSTITUTION", "STUDENT_STATUS", "DOCUMENTS", "CATEGORY"]);
-  const ts = await prisma.tournament.findMany({ where: { events: { some: { registrations: { some: { studentId } } } } }, select: { scope: true, entryFee: true, rulesText: true } });
-  if (ts.some((t) => t.scope === "AIU")) req.add("AIU");
-  if (ts.some((t) => (t.entryFee ?? 0) > 0)) req.add("PAYMENT");
-  if (ts.some((t) => t.scope !== "INTERNAL")) req.add("ELIGIBILITY");
+  const req = new Set<CheckItem>();
+  const ts = await prisma.tournament.findMany({ where: { events: { some: { registrations: { some: { studentId } } } } }, select: { id: true, entryFee: true } });
+  const { effectiveConfig } = await import("./tournament-config-versions");
+  for (const t of ts) {
+    const { config } = await effectiveConfig(t.id);
+    if (!config.criteria.length && !config.requirements.length) BASELINE.forEach((x) => req.add(x));
+    for (const c of config.criteria) if (c.mandatory) req.add(CATEGORY_ITEM[c.category] ?? "ELIGIBILITY");
+    if (config.requirements.some((r) => r.mandatory && r.appliesTo === "PARTICIPANT")) req.add("DOCUMENTS");
+    if ((t.entryFee ?? 0) > 0) req.add("PAYMENT");
+  }
+  if (!ts.length) BASELINE.forEach((x) => req.add(x));
   return req;
 }
 

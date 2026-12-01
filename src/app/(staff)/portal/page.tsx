@@ -33,6 +33,8 @@ export default async function PortalHome() {
         <section className="space-y-2">
           <h2 className="text-xl font-semibold">Institutions you represent</h2>
           {pendingInvites > 0 && <p className="rounded-lg border border-border p-3 text-small">You have {pendingInvites} invitation(s) waiting for a response.</p>}
+          <p><Link href="/portal/verification" className="font-semibold underline underline-offset-4">Confirm athletes for tournaments that ask for institution confirmation →</Link></p>
+          <p><Link href="/portal/teams" className="font-semibold underline underline-offset-4">Your institution’s teams and squads →</Link></p>
           <ul className="grid gap-3 sm:grid-cols-2">
             {insts.map((i) => <li key={i.id}><Link href={`/portal/institutions/${i.id}`} className="block rounded-xl border border-border bg-surface p-4 shadow-card hover:border-border-strong"><span className="font-semibold">{i.officialName}</span><span className="block text-small text-muted">{i.city ?? ""} · {i.status === "VERIFIED" ? "verified" : `${i.status.toLowerCase()} — view only`}</span></Link></li>)}
           </ul>

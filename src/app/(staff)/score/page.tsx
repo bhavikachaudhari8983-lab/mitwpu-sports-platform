@@ -9,6 +9,7 @@ import { formatDateTime } from "@/lib/utils";
 import { PageHeader } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { EmptyState } from "@/components/ui/feedback";
+import { OP_LABEL, type OpStatus } from "@/lib/match-ops";
 
 export const metadata: Metadata = { title: "Live scoring" };
 
@@ -28,12 +29,13 @@ export default async function ScoreList() {
   const myTournaments = [...new Map(roles.filter((r) => r.tournamentId).map((r) => [r.tournamentId!, { id: r.tournamentId!, name: r.tournamentName, roles: roles.filter((x) => x.tournamentId === r.tournamentId).map((x) => x.roleLabel) }])).values()];
   const mineWhere = {
     OR: [
-      { officials: { some: { staffId: me.id, duty: { in: ["SCOREKEEPER", "REFEREE"] } } } },
+      { officials: { some: { staffId: me.id, status: { in: ["ASSIGNED", "CONFIRMED"] } } } },
       ...wide.map((r) => ({ event: { tournamentId: r.tournamentId! }, ...(r.scopeType === "COURT" ? { courtId: r.scopeId } : {}) })),
     ],
   };
   const matches = await prisma.match.findMany({
-    where: { bye: false, status: { in: ["LIVE", "SCHEDULED"] }, ...(mineOnly ? { AND: [mineWhere] } : {}), OR: [{ homeTeamId: { not: null } }, { homeStudentId: { not: null } }], AND: [{ OR: [{ awayTeamId: { not: null } }, { awayStudentId: { not: null } }] }] },
+    // (Officials' filter and "both sides known" combined in one AND: a second AND key used to replace the first.)
+    where: { bye: false, opStatus: { in: ["SCHEDULED", "CHECK_IN_OPEN", "AWAITING_TEAM_SHEETS", "AWAITING_OFFICIALS", "READY", "IN_PROGRESS", "PERIOD_BREAK", "PAUSED", "SUSPENDED", "COMPLETED"] }, AND: [...(mineOnly ? [mineWhere] : []), { OR: [{ homeTeamId: { not: null } }, { homeStudentId: { not: null } }] }, { OR: [{ awayTeamId: { not: null } }, { awayStudentId: { not: null } }] }] },
     orderBy: [{ status: "asc" }, { scheduledAt: "asc" }],
     take: 60,
     include: { event: { include: { sport: true } }, court: { include: { venue: true } }, ...sides },
@@ -60,7 +62,7 @@ export default async function ScoreList() {
       ) : (
         <ul className="space-y-2">
           {ordered.map((m) => (
-            <li key={m.id}>
+            <li key={m.id} className="space-y-1">
               <Link href={`/score/${m.id}`} className="flex min-h-16 items-center gap-3 rounded-xl border border-border bg-surface p-4 shadow-card hover:border-border-strong">
                 <span className="min-w-0 flex-1">
                   <span className="block text-small text-muted">
@@ -77,6 +79,7 @@ export default async function ScoreList() {
                     </span>
                   )}
                 </span>
+                <Badge>{OP_LABEL[m.opStatus as OpStatus] ?? m.opStatus}</Badge>
                 {m.status === "LIVE" && (
                   <Badge tone="danger" icon={<Radio className="size-3.5" aria-hidden />}>
                     {m.homeScore ?? 0}–{m.awayScore ?? 0}
@@ -84,6 +87,7 @@ export default async function ScoreList() {
                 )}
                 <ChevronRight className="size-5 shrink-0 text-muted" aria-hidden />
               </Link>
+              <Link href={`/admin/matches/${m.id}`} className="ml-4 text-small underline underline-offset-4">Match page: check-in, team sheets, officials, result</Link>
             </li>
           ))}
         </ul>

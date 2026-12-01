@@ -113,7 +113,7 @@ export async function signinSuite(browser) {
     }
     await waitText(a, "Too many attempts");
   });
-  for (const [who, landing] of [["admin", "/admin"], ["official", "/desk"], ["medical", "/medical"], ["coach", "/coach"], ["admin2", "/admin"]]) {
+  for (const [who, landing] of [["admin", "/admin"], ["official", "/work"], ["medical", "/medical"], ["coach", "/coach"], ["admin2", "/admin"]]) {
     const p = await newPage(browser);
     await t.step(`Staff: ${who} lands on ${landing}`, p, async () => {
       await staffLogin(p, who, landing);

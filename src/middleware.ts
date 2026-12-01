@@ -9,11 +9,24 @@ const RULES: Array<{ prefix: string; roles: Role[]; pattern?: RegExp }> = [
   { prefix: "/api/admin/tournaments", roles: ["ADMIN", "OFFICIAL", "MEDICAL", "COACH"] },
   { prefix: "/api/admin/competition", roles: ["ADMIN", "OFFICIAL", "MEDICAL", "COACH"] },
   { prefix: "/api/admin/certificates", roles: ["ADMIN", "OFFICIAL", "MEDICAL", "COACH"] },
+  // Rulebook files and status: the routes check the library permission or uploader / tournament scope themselves.
+  { prefix: "/api/admin/rulebooks", roles: ["ADMIN", "OFFICIAL", "MEDICAL", "COACH"] },
   { prefix: "/api/admin/students", roles: ["ADMIN", "OFFICIAL", "MEDICAL", "COACH"], pattern: /^\/api\/admin\/students\/[^/]+\/entries$/ },
   // One tournament's dashboard and one event's competition screen: tournament staff (any global staff role) may open
   // them; the pages then check the tournament-scoped permission.
-  { prefix: "/admin/tournaments", roles: ["ADMIN", "OFFICIAL", "MEDICAL", "COACH"], pattern: /^\/admin\/tournaments(\/[^/]+(\/(institutions|edit|manage|delegations\/[^/]+))?)?$/ },
+  { prefix: "/admin/tournaments", roles: ["ADMIN", "OFFICIAL", "MEDICAL", "COACH"], pattern: /^\/admin\/tournaments(\/[^/]+(\/(institutions|edit|manage|settings|registrations(\/(entry|team)\/[^/]+)?|verification(\/[^/]+)?|teams(\/[^/]+)?|fixtures(\/[^/]+)?|public|delegations\/[^/]+))?)?$/ },
   { prefix: "/admin/competition", roles: ["ADMIN", "OFFICIAL", "MEDICAL", "COACH"], pattern: /^\/admin\/competition\/[^/]+$/ },
+  // Part 9: match pages and the match-day dashboard (the pages and APIs check tournament / match permissions).
+  { prefix: "/admin/matches", roles: ["ADMIN", "OFFICIAL", "MEDICAL", "COACH"] },
+  // "My work": tournament staff and officials (shows only their own tournaments and duties).
+  { prefix: "/work", roles: ["ADMIN", "OFFICIAL", "MEDICAL", "COACH"] },
+  { prefix: "/admin/match-day", roles: ["ADMIN", "OFFICIAL", "MEDICAL", "COACH"] },
+  { prefix: "/api/matches", roles: ["ADMIN", "OFFICIAL", "MEDICAL", "COACH"] },
+  { prefix: "/portal/matches", roles: ["REPRESENTATIVE", "TEAM_MANAGER"] },
+  // Applicant pages for a registration: institution representatives and team managers (ownership checked by the page).
+  { prefix: "/portal/registrations", roles: ["REPRESENTATIVE", "TEAM_MANAGER"] },
+  { prefix: "/portal/teams", roles: ["REPRESENTATIVE", "TEAM_MANAGER"] },
+  { prefix: "/portal/fixtures", roles: ["REPRESENTATIVE", "TEAM_MANAGER"] },
   { prefix: "/portal", roles: ["REPRESENTATIVE"] },
   { prefix: "/api/portal", roles: ["REPRESENTATIVE"] },
   { prefix: "/manager", roles: ["TEAM_MANAGER"] },
@@ -60,5 +73,5 @@ export default withAuth(
 );
 
 export const config = {
-  matcher: ["/admin/:path*", "/desk/:path*", "/scan/:path*", "/medical/:path*", "/coach/:path*", "/api/admin/:path*", "/api/desk/:path*", "/api/scan/:path*", "/api/medical/:path*", "/api/coach/:path*", "/score/:path*", "/api/score/:path*", "/manager/:path*", "/manager", "/api/manager/:path*", "/portal", "/portal/:path*", "/api/portal/:path*"],
+  matcher: ["/admin/:path*", "/work", "/work/:path*", "/desk/:path*", "/scan/:path*", "/medical/:path*", "/coach/:path*", "/api/admin/:path*", "/api/desk/:path*", "/api/scan/:path*", "/api/medical/:path*", "/api/coach/:path*", "/score/:path*", "/api/score/:path*", "/manager/:path*", "/manager", "/api/manager/:path*", "/portal", "/portal/:path*", "/api/portal/:path*", "/api/matches/:path*"],
 };

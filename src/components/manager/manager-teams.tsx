@@ -62,6 +62,7 @@ export function ManagerTeams({ events, teams }: { events: Array<{ id: string; la
             <CardHeader title={t.name} description={`${t.event}${t.regNumber ? ` · ${t.regNumber}` : ""}`} action={<Badge tone={t.status === "APPROVED" ? "success" : ["REJECTED", "DISQUALIFIED"].includes(t.status) ? "danger" : "warning"}>{t.statusLabel}</Badge>} />
             <CardBody className="space-y-4">
               {t.reason && <p className="text-small text-muted">{t.reason}</p>}
+              <p><a className="text-small font-semibold underline underline-offset-4" href={`/portal/teams/${t.id}`}>Manage the squad: players, places, captaincy, submission, replacements →</a> · <a className="text-small underline underline-offset-4" href={`/portal/registrations/team/${t.id}`}>Registration (form, documents, receipt)</a></p>
               <ul className="divide-y divide-border rounded-lg border border-border">
                 {t.members.length === 0 && <li className="p-3 text-small text-muted">No players yet.</li>}
                 {t.members.map((m) => (

@@ -28,7 +28,6 @@ export default async function ManagePage({ params, searchParams }: { params: Pro
   if (!offered.some((a) => a.action === action)) {
     return (
       <div className="space-y-4">
-        <p><Link href={`/admin/tournaments/${id}`} className="text-small underline">← {t.name}</Link></p>
         <Alert tone="warning" title="This action isn't available">Either the tournament&apos;s current status ({statusText(stage)}) doesn&apos;t allow it, or you don&apos;t have the permission for it in this tournament.</Alert>
       </div>
     );
@@ -194,7 +193,7 @@ export default async function ManagePage({ params, searchParams }: { params: Pro
   }
   return (
     <div className="space-y-6">
-      <p><Link href={back} className="text-small underline underline-offset-4">← {t.name}</Link></p>
+      <p><Link href={back} className="text-small underline underline-offset-4">← Back to the overview</Link></p>
       <PageHeader title={title} description={`${t.name} · ${statusText(stage)}`} />
       {intro}
       <div className="max-w-2xl rounded-xl border border-border bg-surface p-4">

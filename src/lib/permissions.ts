@@ -32,6 +32,9 @@ export const PERMISSION_INFO = {
   "tournaments.approve": { level: "PLATFORM", label: "Approve tournaments submitted for approval" },
   "tournaments.reject": { level: "PLATFORM", label: "Reject tournaments or return them for changes" },
   "tournaments.reopen": { level: "PLATFORM", label: "Reopen archived, cancelled or completed tournaments; controlled corrections" },
+  // Tournament settings & rules (Part 4) — platform level: shared catalogues and approval
+  "tournament_settings.approve": { level: "PLATFORM", label: "Approve tournament settings submitted for approval" },
+  "tournament_settings.manage_rulebooks": { level: "PLATFORM", label: "Manage the rulebook library and governing bodies" },
   "audit_logs.view_all": { level: "PLATFORM", label: "Read the platform-wide audit log" },
   // Tournament level
   "tournaments.view": { level: "TOURNAMENT", label: "Open the tournament's staff screens" },
@@ -51,17 +54,63 @@ export const PERMISSION_INFO = {
   "tournaments.archive": { level: "TOURNAMENT", label: "Archive the tournament" },
   "tournaments.view_history": { level: "TOURNAMENT", label: "See the tournament's activity history" },
   "tournaments.manage_visibility": { level: "TOURNAMENT", label: "Change who can see the tournament" },
+  // Tournament settings & rules (Part 4) — tournament level
+  "tournament_settings.view": { level: "TOURNAMENT", label: "See the tournament's settings and rules" },
+  "tournament_settings.create": { level: "TOURNAMENT", label: "Start the tournament's settings" },
+  "tournament_settings.update": { level: "TOURNAMENT", label: "Edit general settings (participation, host, governing bodies, format)" },
+  "tournament_settings.submit_approval": { level: "TOURNAMENT", label: "Submit settings for approval" },
+  "tournament_settings.publish": { level: "TOURNAMENT", label: "Publish settings (new version)" },
+  "tournament_settings.manage_rules": { level: "TOURNAMENT", label: "Manage written rules and attach rulebooks" },
+  "tournament_settings.manage_eligibility": { level: "TOURNAMENT", label: "Manage eligibility criteria" },
+  "tournament_settings.manage_registration": { level: "TOURNAMENT", label: "Manage registration settings and required documents" },
+  "tournament_settings.manage_team_rules": { level: "TOURNAMENT", label: "Manage team settings" },
+  "tournament_settings.manage_events": { level: "TOURNAMENT", label: "Configure the tournament's events" },
+  "tournament_settings.manage_deadlines": { level: "TOURNAMENT", label: "Manage deadlines" },
+  "tournament_settings.view_history": { level: "TOURNAMENT", label: "See settings versions and changes" },
+  "tournament_settings.export": { level: "TOURNAMENT", label: "Download the settings" },
   "tournament_staff.assign": { level: "TOURNAMENT", label: "Assign and revoke tournament staff" },
-  "registrations.view": { level: "TOURNAMENT", label: "See registrations" },
-  "registrations.review": { level: "TOURNAMENT", label: "Approve, reject or waitlist entries" },
+  // Registrations (Part 5). SHARED ones work for tournament staff (tournament scope) and for an institution's approved
+  // representatives (institution scope: their own institution's registrations only).
+  "registrations.view": { level: "SHARED", label: "See registrations" },
+  "registrations.create": { level: "SHARED", label: "Start registrations (institution: for its own athletes and teams)" },
+  "registrations.edit": { level: "SHARED", label: "Edit draft registrations and answer correction requests" },
+  "registrations.submit": { level: "SHARED", label: "Submit registrations" },
+  "registrations.resubmit": { level: "SHARED", label: "Resubmit registrations after a correction request" },
+  "registrations.withdraw": { level: "SHARED", label: "Withdraw registrations" },
+  "registrations.manage_documents": { level: "SHARED", label: "Upload registration documents (staff: review them)" },
+  "registrations.export": { level: "SHARED", label: "Export registration lists" },
+  "registrations.review": { level: "TOURNAMENT", label: "Review registrations: pass review steps, add notes, mark documents missing" },
+  "registrations.approve": { level: "TOURNAMENT", label: "Approve registrations" },
+  "registrations.reject": { level: "TOURNAMENT", label: "Reject or cancel registrations (with a reason)" },
+  "registrations.request_correction": { level: "TOURNAMENT", label: "Ask applicants for corrections" },
+  "registrations.manage_waitlist": { level: "TOURNAMENT", label: "Waitlist, promote and remove waitlisted registrations" },
+  "registrations.assign": { level: "TOURNAMENT", label: "Assign registrations to reviewers" },
+  "registrations.confirm_institution": { level: "INSTITUTION", label: "Confirm that an athlete represents the institution" },
+  // Verification & eligibility (Part 6), per tournament.
+  "verification.view": { level: "TOURNAMENT", label: "See verification cases and eligibility" },
+  "verification.review": { level: "TOURNAMENT", label: "Review requirements: verify, reject, ask for corrections" },
+  "verification.assign": { level: "TOURNAMENT", label: "Assign verification cases to officers" },
+  "verification.override": { level: "TOURNAMENT", label: "Override a requirement or exempt a participant (with a reason)" },
+  "verification.decide_appeal": { level: "TOURNAMENT", label: "Decide appeals against verification decisions" },
+  "verification.export": { level: "TOURNAMENT", label: "Export verification reports" },
   "participants.view": { level: "TOURNAMENT", label: "See participant details" },
   "participants.documents.view": { level: "TOURNAMENT", label: "Open participants' identity and eligibility documents" },
   "participants.verify": { level: "TOURNAMENT", label: "Record verification checks" },
   "participants.verify_override": { level: "TOURNAMENT", label: "Override a failed verification check (with a reason)" },
   "teams.view": { level: "TOURNAMENT", label: "See teams and squads" },
   "teams.manage": { level: "TOURNAMENT", label: "Approve teams and replacements" },
+  "teams.unlock": { level: "TOURNAMENT", label: "Unlock a locked squad (with a reason)" },
+  "teams.override": { level: "TOURNAMENT", label: "Approve a squad that breaks a rule, where the tournament allows it (with a reason)" },
+  "teams.export": { level: "TOURNAMENT", label: "Export team rosters" },
   "fixtures.manage": { level: "TOURNAMENT", label: "Set formats, generate fixtures, enter results by hand" },
   "schedule.manage": { level: "TOURNAMENT", label: "Schedule, postpone and move matches" },
+  "fixtures.view": { level: "TOURNAMENT", label: "See all fixtures, including draft draws and unpublished fixtures" },
+  "fixtures.approve": { level: "TOURNAMENT", label: "Approve, lock and unlock draws; redraw a published draw (with a reason)" },
+  "fixtures.publish": { level: "TOURNAMENT", label: "Publish an approved draw and its fixtures" },
+  "fixtures.override": { level: "TOURNAMENT", label: "Let a not-yet-ready entrant into a draw (with a reason)" },
+  "results.finalize": { level: "TOURNAMENT", label: "Finalise approved results (no further changes without a formal correction)" },
+  "results.correct": { level: "TOURNAMENT", label: "Decide formal result corrections" },
+  "matches.resolve_conflicts": { level: "TOURNAMENT", label: "Review and decide offline scoring conflicts" },
   "checkin.record": { level: "TOURNAMENT", label: "Check people in at matches" },
   "matches.view": { level: "TOURNAMENT", label: "See matches and their participants" },
   "disputes.manage": { level: "TOURNAMENT", label: "Decide protests" },
@@ -72,6 +121,7 @@ export const PERMISSION_INFO = {
   // Match level (need the specific match)
   "matches.score": { level: "MATCH", label: "Record scores for assigned matches" },
   "results.approve": { level: "MATCH", label: "Confirm results of assigned matches" },
+  "matches.operate": { level: "MATCH", label: "Run match day for assigned matches: check-in, team sheets, incidents, pause and resume" },
   // Team level
   "teams.manage_own": { level: "TEAM", label: "Manage your own team's squad" },
   // Institutions & Delegations — platform level (registry administration)
@@ -119,7 +169,7 @@ const BASE_ROLE_PERMS: Record<string, ReadonlySet<Permission>> = {
   ADMIN: new Set(PERMISSIONS.filter((p) => p !== "users.manage_admins")),
   // Officials run the verification desk and QR check-in at any tournament (existing behaviour); scoring still needs
   // a match assignment.
-  OFFICIAL: new Set<Permission>(["participants.verify", "checkin.record", "registrations.view", "participants.view", "matches.score"]),
+  OFFICIAL: new Set<Permission>(["participants.verify", "checkin.record", "registrations.view", "participants.view", "matches.score", "matches.operate", "results.approve"]),
   MEDICAL: new Set<Permission>(),
   COACH: new Set<Permission>(),
   TEAM_MANAGER: new Set<Permission>(["teams.manage_own"]),
@@ -153,17 +203,20 @@ export const TOURNAMENT_ROLE_LABEL: Record<string, string> = Object.fromEntries(
 
 const ROLE_PERMS: Record<AssignableRole, ReadonlySet<Permission>> = {
   TOURNAMENT_ADMIN: new Set(TOURNAMENT_ALL),
-  ORGANIZER: new Set<Permission>(["tournaments.view", "tournaments.update", "tournaments.lifecycle", "tournament_staff.assign", "registrations.view", "registrations.review", "participants.view", "teams.view", "teams.manage", "fixtures.manage", "schedule.manage", "checkin.record", "matches.view", "results.approve", "disputes.manage", "certificates.issue", "announcements.publish", "reports.export", "audit_logs.view",
+  ORGANIZER: new Set<Permission>(["tournaments.view", "tournaments.update", "tournaments.lifecycle", "tournament_staff.assign", "registrations.view", "registrations.review", "registrations.approve", "registrations.reject", "registrations.request_correction", "registrations.manage_waitlist", "registrations.assign", "registrations.export", "registrations.manage_documents", "registrations.withdraw", "verification.view", "verification.review", "verification.assign", "verification.override", "verification.decide_appeal", "verification.export", "participants.view", "teams.view", "teams.manage", "teams.unlock", "teams.override", "teams.export", "fixtures.manage", "fixtures.view", "fixtures.publish", "schedule.manage", "checkin.record", "matches.view", "matches.operate", "matches.resolve_conflicts", "results.approve", "disputes.manage", "certificates.issue", "announcements.publish", "reports.export", "audit_logs.view",
+    "tournament_settings.view", "tournament_settings.create", "tournament_settings.update", "tournament_settings.submit_approval", "tournament_settings.publish", "tournament_settings.manage_rules", "tournament_settings.manage_eligibility",
+    "tournament_settings.manage_registration", "tournament_settings.manage_team_rules", "tournament_settings.manage_events", "tournament_settings.manage_deadlines", "tournament_settings.view_history", "tournament_settings.export",
     "tournaments.submit_approval", "tournaments.publish", "tournaments.open_registration", "tournaments.close_registration", "tournaments.change_dates", "tournaments.change_venue", "tournaments.postpone", "tournaments.pause", "tournaments.resume", "tournaments.complete", "tournaments.view_history", "tournaments.manage_visibility",
     "invitations.create", "invitations.manage", "invitations.view", "delegations.view", "delegations.review", "delegations.approve", "delegations.reject", "delegations.request_correction", "institution_documents.view", "institution_documents.download", "institution_documents.review"]),
-  REGISTRATION_OFFICER: new Set<Permission>(["tournaments.view", "tournaments.view_history", "registrations.view", "registrations.review", "participants.view", "participants.documents.view", "teams.view", "reports.export", "delegations.view", "invitations.view"]),
-  VERIFICATION_OFFICER: new Set<Permission>(["tournaments.view", "registrations.view", "participants.view", "participants.documents.view", "participants.verify", "checkin.record"]),
-  REFEREE: new Set<Permission>(["tournaments.view", "matches.view", "matches.score", "results.approve", "checkin.record"]),
-  SCORER: new Set<Permission>(["tournaments.view", "matches.view", "matches.score"]),
-  VENUE_COORDINATOR: new Set<Permission>(["tournaments.view", "tournaments.view_history", "tournaments.change_venue", "matches.view", "schedule.manage", "checkin.record"]),
+  REGISTRATION_OFFICER: new Set<Permission>(["tournaments.view", "tournaments.view_history", "tournament_settings.view", "tournament_settings.view_history", "tournament_settings.export", "registrations.view", "registrations.review", "registrations.approve", "registrations.reject", "registrations.request_correction", "registrations.manage_waitlist", "registrations.export", "registrations.manage_documents", "verification.view", "verification.review", "verification.export", "participants.view", "participants.documents.view", "teams.view", "teams.export", "reports.export", "delegations.view", "invitations.view"]),
+  VERIFICATION_OFFICER: new Set<Permission>(["tournaments.view", "tournament_settings.view", "registrations.view", "registrations.manage_documents", "verification.view", "verification.review", "verification.export", "participants.view", "participants.documents.view", "participants.verify", "checkin.record"]),
+  REFEREE: new Set<Permission>(["tournaments.view", "matches.view", "matches.score", "matches.operate", "results.approve", "checkin.record"]),
+  SCORER: new Set<Permission>(["tournaments.view", "matches.view", "matches.score", "matches.operate"]),
+  VENUE_COORDINATOR: new Set<Permission>(["tournaments.view", "tournaments.view_history", "tournaments.change_venue", "matches.view", "fixtures.view", "schedule.manage", "checkin.record"]),
   VOLUNTEER: new Set<Permission>(["tournaments.view", "matches.view", "checkin.record"]),
   TEAM_MANAGER: new Set<Permission>(["teams.manage_own"]),
-  UNIVERSITY_REPRESENTATIVE: new Set<Permission>(["institutions.view", "institutions.update", "representatives.view", "delegations.view", "delegations.create", "delegations.submit", "invitations.view", "institution_documents.view", "institution_documents.upload", "institution_documents.download"]),
+  UNIVERSITY_REPRESENTATIVE: new Set<Permission>(["institutions.view", "institutions.update", "representatives.view", "delegations.view", "delegations.create", "delegations.submit",
+    "registrations.view", "registrations.create", "registrations.edit", "registrations.submit", "registrations.resubmit", "registrations.withdraw", "registrations.manage_documents", "registrations.export", "registrations.confirm_institution", "invitations.view", "institution_documents.view", "institution_documents.upload", "institution_documents.download"]),
 };
 export function permissionsOfRole(role: string): Permission[] {
   const r = (LEGACY_ROLE[role] ?? role) as AssignableRole;
@@ -176,7 +229,7 @@ export function permissionsOfBaseRole(role: string): Permission[] {
 // ---------------------------------------------------------------- evaluation
 export type PermissionSubject = { id: string; role: string };
 export type PermissionScope = { tournamentId?: string | null; matchId?: string | null; teamId?: string | null; institutionId?: string | null };
-const MATCH_SCOPED: ReadonlySet<Permission> = new Set(["matches.score", "results.approve"]);
+const MATCH_SCOPED: ReadonlySet<Permission> = new Set(["matches.score", "results.approve", "matches.operate"]);
 
 export function isGlobalAdmin(s: Pick<PermissionSubject, "role">) {
   return (PLATFORM_ADMIN_ROLES as readonly string[]).includes(s.role);
@@ -231,15 +284,19 @@ export async function can(staff: PermissionSubject, perm: Permission, scope: Per
   if (!MATCH_SCOPED.has(perm)) return rolesGrant(staff.role, roles, perm);
   if (!scope.matchId) return false;
   // Match level: only officials and tournament match staff can ever qualify.
-  if (staff.role !== "OFFICIAL" && !roles.some((r) => r === "REFEREE" || r === "SCORER" || r === "TOURNAMENT_ADMIN")) return false;
-  const wide = assignments.filter((a) => ["REFEREE", "SCORER", "TOURNAMENT_ADMIN"].includes(a.role) && rolesGrant("", [a.role], perm));
-  if (wide.some((a) => a.role === "TOURNAMENT_ADMIN" || a.scopeType === "TOURNAMENT" || (a.scopeType === "COURT" && a.scopeId === courtId))) return true;
-  const duties = perm === "results.approve" ? ["REFEREE"] : ["SCOREKEEPER", "REFEREE"];
-  return !!(await prisma.matchOfficial.findFirst({ where: { matchId: scope.matchId, staffId: staff.id, duty: { in: duties } }, select: { id: true } }));
+  if (staff.role !== "OFFICIAL" && !roles.some((r) => r === "REFEREE" || r === "SCORER" || r === "TOURNAMENT_ADMIN" || r === "ORGANIZER")) return false;
+  // Tournament-wide match staff (organisers run any match; referees/scorers scoped to the tournament or a court).
+  const wide = assignments.filter((a) => ["REFEREE", "SCORER", "TOURNAMENT_ADMIN", "ORGANIZER"].includes(a.role) && rolesGrant("", [a.role], perm));
+  if (wide.some((a) => a.role === "TOURNAMENT_ADMIN" || a.role === "ORGANIZER" || a.scopeType === "TOURNAMENT" || (a.scopeType === "COURT" && a.scopeId === courtId))) return true;
+  // Otherwise only an active assignment to this match, with a duty that allows it (replaced / declined rows don't count).
+  const { SCORING_DUTIES, APPROVING_DUTIES, ACTIVE_OFFICIAL } = await import("./match-config");
+  const duties = perm === "results.approve" ? APPROVING_DUTIES : perm === "matches.score" ? SCORING_DUTIES : null;
+  if (staff.role !== "OFFICIAL" && !roles.length) return false;
+  return !!(await prisma.matchOfficial.findFirst({ where: { matchId: scope.matchId, staffId: staff.id, status: { in: [...ACTIVE_OFFICIAL] }, ...(duties ? { duty: { in: [...duties] } } : {}) }, select: { id: true } }));
 }
 
 /** Read-only institution permissions: still held while the institution is suspended, archived or merged. */
-const INSTITUTION_READ: ReadonlySet<Permission> = new Set(["institutions.view", "representatives.view", "delegations.view", "invitations.view", "institution_documents.view", "institution_documents.download"]);
+const INSTITUTION_READ: ReadonlySet<Permission> = new Set(["institutions.view", "representatives.view", "delegations.view", "invitations.view", "institution_documents.view", "institution_documents.download", "registrations.view", "registrations.export"]);
 
 /**
  * Does the staff member hold `perm` for this institution through an approved representative authorisation?

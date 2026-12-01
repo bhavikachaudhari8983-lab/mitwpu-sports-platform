@@ -107,6 +107,13 @@ test("a badminton tournament from creation to archive", async () => {
   // ---- fixtures from confirmed entrants only (4 → semi-finals + final), seeds 1 and 2 apart
   await rejects(transitionTournament(t.id, "FIXTURES_GENERATED", { actor: admin }), 409); // no fixtures yet
   assert.equal(await generateFixtures(event.id, admin, null), 3);
+  // Part 8: the draft draw is approved and published before anyone is told about schedule changes.
+  {
+    const { currentDraw, approveDraw, publishDraw } = await import("../../src/lib/draws");
+    const d = (await currentDraw(event.id))!;
+    await approveDraw(d.id, admin, null);
+    await publishDraw(d.id, admin, null);
+  }
   await transitionTournament(t.id, "FIXTURES_GENERATED", { actor: admin });
   let ms = await matchesFor(event.id);
   const semis = ms.filter((m) => m.roundLabel === "Semi-final");
@@ -132,8 +139,11 @@ test("a badminton tournament from creation to archive", async () => {
   await checkIn(semis[0].id, { type: "STUDENT", id: semi0.homeStudentId! }, "PRESENT", "QR", {}, referee, null);
   await rejects(checkIn(semis[0].id, { type: "STUDENT", id: ids.students[4] }, "PRESENT", "QR", {}, referee, null), 409);
 
-  // ---- scoring the semis (first to 3), with a replayed batch and an undo
+  // ---- scoring the semis (first to 3), with a replayed batch and an undo. Part 9: each match is started first.
+  const { moveOp, startMatch } = await import("../../src/lib/match-ops");
+  const begin = async (id: string) => { await moveOp(id, "CHECK_IN_OPEN", referee); await moveOp(id, "READY", referee); await startMatch(id, referee); };
   for (const m of semis) {
+    await begin(m.id);
     const batch = [ev("POINT", "HOME"), ev("POINT", "AWAY"), ev("POINT", "HOME")];
     await syncScoreEvents(m.id, `dev${tag}`.slice(0, 20), batch, referee);
     await syncScoreEvents(m.id, `dev${tag}`.slice(0, 20), batch, referee); // network retry: duplicates ignored
@@ -144,17 +154,22 @@ test("a badminton tournament from creation to archive", async () => {
   // A protest on semi 1 holds it; rejecting the protest confirms it.
   await raiseDispute(semis[1].id, "Coach of the away player", "Service fault on the final point not called", referee, null);
   await rejects(transitionTournament(t.id, "COMPLETED", { actor: admin }), 409); // final not played
-  await confirmResult(semis[0].id, referee, null);
+  await confirmResult(semis[0].id, admin, null); // the referee submitted it, so someone else approves
   const d = await prisma.dispute.findFirstOrThrow({ where: { matchId: semis[1].id } });
-  await resolveDispute(d.id, "REJECTED", "Referee's call stands", admin, null);
+  await resolveDispute(d.id, "REJECTED", "Referee's call stands", admin, null); // decided by someone other than the protesting official
+  // Part 9: rejecting the protest returns the (never reviewed) result to review; it still needs approving.
+  assert.equal((await prisma.match.findUniqueOrThrow({ where: { id: semis[1].id } })).opStatus, "RESULT_PENDING_REVIEW");
+  await confirmResult(semis[1].id, admin, null);
   ms = await matchesFor(event.id);
   const fin = ms.find((m) => m.id === final.id)!;
   assert.ok(fin.homeStudentId && fin.awayStudentId, "both winners advanced to the final");
 
-  // ---- the final, confirmed by an admin
+  // ---- the final: submitted by the admin, approved independently by the referee
+  await begin(final.id);
   await syncScoreEvents(final.id, `dev${tag}`.slice(0, 20), [ev("POINT", "AWAY"), ev("POINT", "AWAY"), ev("POINT", "AWAY")], admin);
   await submitResult(final.id, "Great final", admin, null);
-  await confirmResult(final.id, admin, null);
+  await rejects(confirmResult(final.id, admin, null), 403); // independent approval
+  await confirmResult(final.id, referee, null);
   await transitionTournament(t.id, "COMPLETED", { actor: admin });
 
   // ---- results verified: needs final positions

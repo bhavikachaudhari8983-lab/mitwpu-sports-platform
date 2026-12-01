@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { APP_NAME, CONTACT_EMAIL, CONTACT_PHONE } from "@/lib/constants";
 import { Logo } from "./logo";
+import { isDemoMode, isPublicDemonstration } from "@/lib/env";
 
 const link = "inline-flex min-h-11 items-center text-stage-muted underline-offset-4 hover:text-stage-fg hover:underline";
 
@@ -52,7 +53,11 @@ export function SiteFooter() {
         </nav>
       </div>
       <p className="relative border-t border-white/10 px-4 py-4 text-center text-small text-stage-muted">
-        Demo system — all names and records are fictional. External verifications are simulated.
+        {isDemoMode()
+          ? "Demo system — all names and records are fictional. External verifications are simulated."
+          : isPublicDemonstration()
+            ? "Demonstration site — all names and records are synthetic. Athlete SMS sign-in and external identity checks are not connected yet."
+            : `© ${APP_NAME}`}
       </p>
     </footer>
   );

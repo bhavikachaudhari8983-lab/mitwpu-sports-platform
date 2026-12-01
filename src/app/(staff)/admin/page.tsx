@@ -8,6 +8,8 @@ import { activeReviews } from "@/lib/review-lock";
 import { competitionSnapshot } from "@/lib/dashboard";
 import { getSettings } from "@/lib/settings";
 import { cn, formatDateTime } from "@/lib/utils";
+import { myTournamentIds, tournamentCards, tournamentOverview } from "@/lib/work-dashboard";
+import { TournamentCards } from "@/components/staff/tournament-cards";
 import { STUDENT_TYPE_LABEL, type StudentType } from "@/lib/constants";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { Alert } from "@/components/ui/badge";
@@ -27,6 +29,7 @@ export default async function AdminDashboard({ searchParams }: { searchParams: P
   const me = await requireStaffPage(["ADMIN"], "/admin");
   const sp = await searchParams;
   const filters = parseFilters(sp);
+  const [tOverview, tCards] = await Promise.all([tournamentOverview(), myTournamentIds(me).then(({ ids }) => tournamentCards(ids, me, new Map(), 4))]);
   const [stats, oversight, { rows, total }, sports, cats, pendingDeletions, untrustedColleges, schools, comp, settings] = await Promise.all([
     dashboardStats(),
     oversightCounts(),
@@ -96,6 +99,25 @@ export default async function AdminDashboard({ searchParams }: { searchParams: P
         </div>
       </section>
 
+      <section aria-labelledby="t-heading" className="space-y-3">
+        <div className="flex flex-wrap items-end justify-between gap-2">
+          <h2 id="t-heading" className="text-xl">Tournaments</h2>
+          <span className="flex gap-3 text-small font-semibold">
+            <Link href="/admin/tournaments" className="text-primary hover:underline">All tournaments</Link>
+            <Link href="/admin/tournaments/new" className="text-primary hover:underline">New tournament</Link>
+          </span>
+        </div>
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+          <StatCard label="In progress" value={tOverview.inProgress} icon={<Radio className="size-5 text-danger-fg" aria-hidden />} href="/admin/tournaments?phase=IN_PROGRESS" />
+          <StatCard label="Registration open" value={tOverview.registration} icon={<Users className="size-5 text-fg" aria-hidden />} href="/admin/tournaments?phase=REGISTRATION_OPEN" />
+          <StatCard label="Upcoming" value={tOverview.upcoming} icon={<CalendarClock className="size-5 text-fg" aria-hidden />} href="/admin/tournaments" />
+          <StatCard label="Awaiting approval" value={tOverview.awaitingApproval} icon={<ListChecks className="size-5 text-warning-fg" aria-hidden />} href="/admin/tournaments?phase=UNDER_REVIEW" />
+          <StatCard label="Drafts" value={tOverview.drafts} icon={<Trophy className="size-5 text-fg" aria-hidden />} href="/admin/tournaments?phase=DRAFT" />
+        </div>
+        <TournamentCards cards={tCards} empty={<><p className="font-semibold">No tournaments have been created yet.</p><p className="text-small text-muted">Create your first tournament to manage its registrations, teams, fixtures and matches.</p><Link href="/admin/tournaments/new" className={cn(buttonClass("primary", "md"), "mt-3")}>New tournament</Link></>} />
+      </section>
+
+      <h2 className="text-xl">Athletes & competition</h2>
       <section aria-label="Key numbers" className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         <StatCard label="Registrations" value={stats.total} icon={<Users className="size-5 text-fg" aria-hidden />} href="/admin#students" />
         <StatCard label="Approved athletes" value={stats.approved} icon={<CheckCircle2 className="size-5 text-success-fg" aria-hidden />} href="/admin?status=APPROVED#students" />

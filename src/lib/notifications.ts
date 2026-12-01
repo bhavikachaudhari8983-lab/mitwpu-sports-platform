@@ -7,8 +7,8 @@ import { emailService } from "@/services";
 
 export type NotificationKind =
   | "REGISTRATION_SUBMITTED" | "REGISTRATION_APPROVED" | "REGISTRATION_REJECTED" | "REGISTRATION_FLAGGED"
-  | "ENTRY_STATUS" | "SCHEDULE_CHANGE" | "MATCH_CALL" | "RESULT" | "CERTIFICATE" | "TOURNAMENT_UPDATE";
-type Message = { title: string; body: string; link?: string; matchId?: string | null; tournamentId?: string | null };
+  | "ENTRY_STATUS" | "SCHEDULE_CHANGE" | "MATCH_CALL" | "MATCH_UPDATE" | "RESULT" | "CERTIFICATE" | "TOURNAMENT_UPDATE";
+type Message = { title: string; body: string; link?: string; matchId?: string | null; tournamentId?: string | null; /** skip if this person already got a notice with this key */ dedupeKey?: string | null };
 const mask = (email: string) => email.replace(/^(.).*(@.*)$/, "$1•••$2");
 
 const baseUrl = () => (process.env.PUBLIC_BASE_URL || process.env.NEXTAUTH_URL || "http://localhost:3000").replace(/\/$/, "");
@@ -39,7 +39,8 @@ export async function notifyStudent(studentId: string, kind: NotificationKind, m
   try {
     const s = await prisma.student.findUnique({ where: { id: studentId }, select: { fullName: true, email: true, emailVerified: true } });
     if (!s) return;
-    const n = await prisma.notification.create({ data: { studentId, kind, title: m.title, body: m.body, link: m.link ?? "/status", matchId: m.matchId ?? null, tournamentId: m.tournamentId ?? null } });
+    if (m.dedupeKey && (await prisma.notification.findFirst({ where: { studentId, dedupeKey: m.dedupeKey }, select: { id: true } }))) return;
+    const n = await prisma.notification.create({ data: { studentId, kind, title: m.title, body: m.body, link: m.link ?? "/status", matchId: m.matchId ?? null, tournamentId: m.tournamentId ?? null, dedupeKey: m.dedupeKey ?? null } });
     // In-portal delivery happens by storing it: the student sees it in My account.
     await prisma.notificationDelivery.create({ data: { notificationId: n.id, channel: "IN_APP", status: "SENT", attempts: 1, lastAttemptAt: new Date() } });
     // SMS / WhatsApp: no provider is connected, so they are recorded as NOT_CONFIGURED (never as sent).

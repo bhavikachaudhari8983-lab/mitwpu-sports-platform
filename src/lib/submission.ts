@@ -68,16 +68,30 @@ export async function validateSubmission(s: Full): Promise<Record<string, string
   if (!s.declarationAccepted) errors["medical.declarationAccepted"] = "Accept the declaration";
   if (!s.privacyAccepted) errors["medical.privacyAccepted"] = "Accept the privacy notice";
 
-  // Tournament requirements: AIU tournaments need the AIU Student ID and AIU card; any tournament may require documents.
-  const tournaments = await prisma.tournament.findMany({ where: { events: { some: { id: { in: s.registrations.map((r) => r.eventId) } } } }, select: { name: true, scope: true, requiredDocs: true } });
+  // Tournament requirements come only from each tournament's configured settings (Part 4): its document requirements
+  // and its automatic eligibility criteria (age range, required ID, verified institution). Nothing is assumed from the
+  // governing body or the participation scope: an AIU-governed tournament requires an AIU ID only if it is configured.
+  const eventIds = s.registrations.map((r) => r.eventId);
+  const tournaments = await prisma.tournament.findMany({ where: { events: { some: { id: { in: eventIds } } } }, select: { id: true, name: true, requiredDocs: true } });
+  const { effectiveConfig, evaluateAutomatic, requirementApplies } = await import("./tournament-config-versions");
+  const evTournament = await prisma.event.findMany({ where: { id: { in: eventIds } }, select: { id: true, tournamentId: true } });
   for (const t of tournaments) {
-    if (t.scope === "AIU") {
-      if (!s.aiuStudentId) errors["academic.aiuStudentId"] = `${t.name} is an AIU tournament: enter your AIU Student ID (from sports.aiu.ac.in)`;
-      if (!has("AIU_CARD")) errors["academic.AIU_CARD"] = `${t.name} is an AIU tournament: upload your AIU Sports ID card or Student Certificate`;
-    }
-    for (const d of (t.requiredDocs ?? "").split(",").map((x) => x.trim()).filter(Boolean)) {
-      if (!has(d as DocType)) errors[`documents.${d}`] = `${t.name} requires: ${DOC_LABEL[d as DocType] ?? d}`;
-    }
+    const { config } = await effectiveConfig(t.id);
+    const who = { isHost: !!s.isOurUniversity, studentType: s.studentType, dob: s.dob, institutionId: s.institutionId, profile: { aiuStudentId: s.aiuStudentId, nsrsId: s.nsrsId, apaarId: s.apaarId, prn: s.prn }, eventIds };
+    const docs = config.requirements.filter((r) => r.kind === "DOCUMENT" && r.docType && r.mandatory && r.appliesTo === "PARTICIPANT");
+    // Older tournaments without configured requirements keep their comma-separated list.
+    const docTypes = docs.length ? docs.filter((r) => requirementApplies(r, who, config.events)).map((r) => r.docType as string) : (t.requiredDocs ?? "").split(",").map((x) => x.trim()).filter(Boolean);
+    for (const d of docTypes) if (!has(d as DocType)) errors[`documents.${d}`] = `${t.name} requires: ${DOC_LABEL[d as DocType] ?? d}`;
+    // Age outside the configured range stops submission; other gaps are asked for by verification (Part 6).
+    for (const f of await evaluateAutomatic(config, who)) if (f.handling === "BLOCK" && config.criteria.find((c) => c.name === f.criterion)?.kind === "AGE_RANGE") errors[`eligibility.${t.id}.${f.criterion}`] = `${t.name}: ${f.message}`;
+    // Part 5: the tournament's own registration rules (methods, institutions, events per athlete).
+    const { contextOf, institutionCheck } = await import("./registration-rules");
+    const ctx = await contextOf(t.id);
+    if (!ctx.modes.includes("INDIVIDUAL")) errors[`sports.${t.id}.mode`] = `${t.name} takes registrations through teams or institutions, not from athletes directly`;
+    const inst = await institutionCheck(ctx, s.institutionId, s.isOurUniversity);
+    if (inst.problem) errors[`sports.${t.id}.institution`] = inst.problem;
+    const max = ctx.reg.maxEventsPerParticipant;
+    if (max && evTournament.filter((e) => e.tournamentId === t.id).length > max) errors[`sports.${t.id}.max`] = `${t.name}: at most ${max} event${max === 1 ? "" : "s"}`;
   }
 
   const { ageCategory } = await getAgeCategory(s.dob);
@@ -151,6 +165,10 @@ export async function submitRegistration(studentId: string, actor: Actor, ip: st
     }
   }
 
+  // Entries take their places first (capacity is checked under each tournament's lock); if an event filled up in the
+  // meantime and has no waitlist, the submission stops here with nothing changed.
+  await entriesSubmitted(s.id, actor);
+
   const reason = flagReasonFrom(checks);
   const status = reason ? "FLAGGED" : "PENDING";
   await prisma.student.update({
@@ -159,7 +177,6 @@ export async function submitRegistration(studentId: string, actor: Actor, ip: st
   });
   await audit({ actor, action: "REGISTRATION_SUBMITTED", studentId: s.id, summary: `Registration submitted (${s.registrations.length} event${s.registrations.length === 1 ? "" : "s"})`, ip });
   await audit({ actor: { type: "SYSTEM" }, action: "STATUS_CHANGED", studentId: s.id, summary: `Status DRAFT → ${status}${reason ? " (auto-check mismatch)" : ""}`, details: reason ? { reason } : undefined, ip });
-  await entriesSubmitted(s.id);
   await notifyStudent(s.id, "REGISTRATION_SUBMITTED", reason ? messages.submittedFlagged(s.id, reason) : messages.submitted(s.id));
   return status;
 }

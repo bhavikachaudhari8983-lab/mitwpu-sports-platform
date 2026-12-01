@@ -231,7 +231,7 @@ export function DocumentUpload({ target, types, replacesId, compact }: { target:
     <div className={compact ? "inline-flex items-end gap-2" : "flex flex-wrap items-end gap-2"}>
       {!replacesId && types.length > 1 && (
         <Field id={`du-type-${target.delegationId ?? target.representativeId ?? target.institutionId}`} label="Document type">
-          <Select value={type} onChange={(e) => setType(e.target.value)}>{types.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}</Select>
+          <Select id={`du-type-${target.delegationId ?? target.representativeId ?? target.institutionId}`} value={type} onChange={(e) => setType(e.target.value)}>{types.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}</Select>
         </Field>
       )}
       <input ref={input} type="file" accept="application/pdf,image/jpeg,image/png,image/webp" className="sr-only" aria-label="Choose a file" onChange={(e) => { const f = e.target.files?.[0]; if (f) void upload(f); e.target.value = ""; }} />

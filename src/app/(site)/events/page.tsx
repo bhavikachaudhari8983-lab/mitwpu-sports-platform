@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { ChevronRight, Radio, Trophy } from "lucide-react";
 import { prisma } from "@/lib/prisma";
+import { PUBLIC_EVENT_WHERE } from "@/lib/public-portal";
 import { medalTally, sideOf } from "@/lib/competition";
 import { getSettings } from "@/lib/settings";
 import { formatDob } from "@/lib/utils";
@@ -25,12 +26,13 @@ const sides = {
 export default async function EventsPage() {
   const [settings, tally, live, sports] = await Promise.all([
     getSettings(),
-    medalTally(),
-    prisma.match.findMany({ where: { status: "LIVE" }, include: { event: { include: { sport: true } }, ...sides } }),
+    medalTally({ publicOnly: true }),
+    // Part 10: only public tournaments' events (or events without a tournament).
+    prisma.match.findMany({ where: { status: "LIVE", publishedAt: { not: null }, event: PUBLIC_EVENT_WHERE }, include: { event: { include: { sport: true } }, ...sides } }),
     prisma.sport.findMany({
-      where: { active: true, events: { some: { active: true, OR: [{ matches: { some: {} } }, { placings: { some: {} } }] } } },
+      where: { active: true, events: { some: { ...PUBLIC_EVENT_WHERE, AND: [{ OR: [{ matches: { some: { publishedAt: { not: null } } } }, { placings: { some: {} } }] }] } } },
       orderBy: { name: "asc" },
-      include: { events: { where: { active: true, OR: [{ matches: { some: {} } }, { placings: { some: {} } }] }, orderBy: { name: "asc" }, include: { matches: { select: { status: true, bye: true } } } } },
+      include: { events: { where: { ...PUBLIC_EVENT_WHERE, AND: [{ OR: [{ matches: { some: { publishedAt: { not: null } } } }, { placings: { some: {} } }] }] }, orderBy: { name: "asc" }, include: { matches: { where: { publishedAt: { not: null } }, select: { status: true, bye: true } } } } },
     }),
   ]);
 

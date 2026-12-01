@@ -1,5 +1,4 @@
 import type { Metadata } from "next";
-import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requireTournamentPage } from "@/lib/rbac";
 import { prisma } from "@/lib/prisma";
@@ -18,7 +17,6 @@ export default async function EditTournamentPage({ params, searchParams }: { par
   if (!t) notFound();
   return (
     <div className="space-y-6">
-      <p><Link href={`/admin/tournaments/${id}`} className="text-small underline underline-offset-4">← {t.name}</Link></p>
       <PageHeader title={`Edit: ${t.name}`} description="Changes are saved step by step and recorded in the tournament's history." />
       <TournamentWizard {...await wizardProps(id, Number(step) || Math.min(t.wizardStep + 1, 7), me)} />
     </div>

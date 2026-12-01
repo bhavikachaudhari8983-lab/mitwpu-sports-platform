@@ -76,6 +76,7 @@ export function MyGames({ data }: { data: Awaited<ReturnType<typeof myGames>> })
                     {m.venue && <span>{m.venue}</span>}
                     {m.status === "LIVE" && <span className="font-semibold text-danger-fg">● Live {m.score}</span>}
                   </p>
+                  <Link href={`/status/matches/${m.id}`} className="text-small underline underline-offset-4">Match details</Link>
                 </li>
               ))}
             </ul>
@@ -93,6 +94,7 @@ export function MyGames({ data }: { data: Awaited<ReturnType<typeof myGames>> })
                   <span className="min-w-0 flex-1">
                     <span className="block">vs {m.opponent}</span>
                     <span className="block text-small text-muted">{m.title}</span>
+                    <Link href={`/status/matches/${m.id}`} className="text-small underline underline-offset-4">Match details & protests</Link>
                   </span>
                   {m.score && <span className="font-mono font-semibold tabular">{m.score}</span>}
                 </li>

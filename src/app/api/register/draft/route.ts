@@ -1,3 +1,5 @@
+import { deleteRegistrationChildren } from "@/lib/data-deletion";
+import { deleteStoredFile } from "@/lib/storage";
 import type { ZodType } from "zod";
 import { route, parseJson, ok, ApiError } from "@/lib/api";
 import { requireStudentApi } from "@/lib/rbac";
@@ -64,10 +66,17 @@ export const PATCH = route(async (req) => {
     if (Array.isArray(values.registrations)) {
       const { valid, errors } = await validateRegistrations(values.registrations, { studentId: student.id, gender: student.gender, dob: student.dob }, { requireWeight: false });
       Object.assign(skipped, errors);
-      await prisma.$transaction([
-        prisma.registration.deleteMany({ where: { studentId: student.id } }),
-        prisma.registration.createMany({ data: valid.map((r) => ({ studentId: student.id, eventId: r.eventId, weightCategoryId: r.weightCategoryId })) }),
-      ]);
+      const evT = new Map((await prisma.event.findMany({ where: { id: { in: valid.map((r) => r.eventId) } }, select: { id: true, tournamentId: true } })).map((e) => [e.id, e.tournamentId]));
+      // Only the profile wizard's own unsubmitted picks are replaced here (the profile is still a draft).
+      const files = await prisma.$transaction(async (tx) => {
+        const where = { studentId: student.id, status: { in: ["DRAFT", "STARTED", "SUBMITTED"] }, submittedAt: null };
+        // Their answers / documents / history have no database cascade, so they are removed explicitly.
+        const keys = await deleteRegistrationChildren(tx, (await tx.registration.findMany({ where, select: { id: true } })).map((r) => r.id));
+        await tx.registration.deleteMany({ where });
+        await tx.registration.createMany({ data: valid.map((r) => ({ studentId: student.id, eventId: r.eventId, weightCategoryId: r.weightCategoryId, tournamentId: evT.get(r.eventId) ?? null, institutionId: student.institutionId, status: "DRAFT" })) });
+        return keys;
+      });
+      for (const key of files) await deleteStoredFile(key);
     }
   } else if (section === "medical") {
     if (typeof values.medicalConditions === "string" || values.medicalConditions === null) {

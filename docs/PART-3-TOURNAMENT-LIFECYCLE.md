@@ -221,7 +221,7 @@ The wizard is at `/admin/tournaments/new` for creating, and at `/admin/tournamen
 
 ## M. Database
 
-Migration `prisma/migrations/3_tournament_lifecycle` is **additive only**:
+Migration `prisma/migrations/03_tournament_lifecycle` is **additive only**:
 
 | Change | Detail |
 |---|---|
@@ -294,7 +294,7 @@ Migration `prisma/migrations/3_tournament_lifecycle` is **additive only**:
 - `src/components/tournaments/lifecycle-panels.tsx`
 - `src/app/(staff)/admin/tournaments/new/page.tsx`, `[id]/edit/page.tsx`, `[id]/manage/page.tsx`
 - `src/app/api/admin/tournaments/[id]/lifecycle/route.ts`
-- `prisma/migrations/3_tournament_lifecycle/migration.sql`
+- `prisma/migrations/03_tournament_lifecycle/migration.sql`
 - Tests: `tests/unit/tournament-lifecycle.test.ts`, `tests/e2e/lifecycle.mjs`, `tests/tour-lifecycle.mjs`
 - `docs/PART-3-TOURNAMENT-LIFECYCLE.md`
 

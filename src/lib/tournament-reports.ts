@@ -52,13 +52,13 @@ export async function reportRows(tournamentId: string, kind: ReportKind): Promis
     case "fixtures":
     case "results": {
       const events = await prisma.event.findMany({ where: { tournamentId }, include: { sport: true }, orderBy: { name: "asc" } });
-      const out: unknown[][] = [["Match no.", "Sport", "Event", "Group", "Round", "Date and time", "Court", "Home", "Away", "Status", "Score", "Tiebreak", "Winner", "Result status"]];
+      const out: unknown[][] = [["Match no.", "Sport", "Event", "Group", "Round", "Date and time", "Court", "Home", "Away", "Status", "Score", "Tiebreak", "Winner", "Result status", "Published"]];
       for (const e of events) for (const m of await matchesFor(e.id)) {
         if (m.bye) continue;
         const h = sideOf(m, "HOME"), a = sideOf(m, "AWAY");
         const showScore = isPublishable(m.resultStatus) && m.homeScore != null;
         if (kind === "results" && m.status !== "COMPLETED" && m.status !== "WALKOVER") continue;
-        out.push([m.matchNumber, e.sport.name, e.name, m.group, m.roundLabel, m.scheduledAt ? formatIst(m.scheduledAt) : "", m.court ? `${m.court.venue.name} · ${m.court.name}` : m.venue, h?.name, a?.name, m.status, showScore ? `${m.homeScore}-${m.awayScore}` : "", m.homeTiebreak != null ? `${m.homeTiebreak}-${m.awayTiebreak}` : "", showScore ? m.winner : "", m.resultStatus]);
+        out.push([m.matchNumber, e.sport.name, e.name, m.group, m.roundLabel, m.scheduledAt ? formatIst(m.scheduledAt) : "", m.court ? `${m.court.venue.name} · ${m.court.name}` : m.venue, h?.name, a?.name, m.status, showScore ? `${m.homeScore}-${m.awayScore}` : "", m.homeTiebreak != null ? `${m.homeTiebreak}-${m.awayTiebreak}` : "", showScore ? m.winner : "", m.resultStatus, m.publishedAt ? "Yes" : "No (draft)"]);
       }
       return out;
     }

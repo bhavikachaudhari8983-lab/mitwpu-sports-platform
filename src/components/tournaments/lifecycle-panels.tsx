@@ -1,5 +1,6 @@
 "use client";
 
+import { useUnsavedChanges } from "@/lib/use-unsaved";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
@@ -158,11 +159,7 @@ export function TournamentWizard(p: WizardProps) {
   const [ev, setEv] = useState({ sportId: "", name: "", gender: "MIXED" });
   const first = useRef(true);
   useEffect(() => { if (first.current) { first.current = false; return; } setDirty(true); try { window.localStorage.setItem(storeKey, JSON.stringify(f)); } catch { /* storage full */ } }, [f, storeKey]);
-  useEffect(() => {
-    const warn = (e: BeforeUnloadEvent) => { if (dirty) { e.preventDefault(); e.returnValue = ""; } };
-    window.addEventListener("beforeunload", warn);
-    return () => window.removeEventListener("beforeunload", warn);
-  }, [dirty]);
+  useUnsavedChanges(dirty);
   const set = (k: string) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => setF({ ...f, [k]: e.target.type === "checkbox" ? (e.target as HTMLInputElement).checked : e.target.value });
   const sv = (k: string) => String(f[k] ?? "");
   const ep = `/api/admin/tournaments/${p.tournamentId ?? "new"}/lifecycle`;
@@ -251,7 +248,7 @@ export function TournamentWizard(p: WizardProps) {
             <Field id="w-scope" label="Participation scope" error={errors.scope} required><Select {...fieldA11y("w-scope", errors.scope)} value={sv("scope")} onChange={set("scope")}>{p.scopes.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}</Select></Field>
             <Field id="w-ct" label="Competition type"><Select id="w-ct" value={sv("competitionType")} onChange={set("competitionType")}><option value="">—</option>{p.competitionTypes.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}</Select></Field>
             <Field id="w-host" label="Host institution" hint="From the institution registry" error={errors.hostInstitutionId}><Select {...fieldA11y("w-host", errors.hostInstitutionId, true)} value={sv("hostInstitutionId")} onChange={set("hostInstitutionId")}><option value="">Not set</option>{p.institutions.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}</Select></Field>
-            <Field id="w-gov" label="Governing body (if any)" hint="e.g. AIU"><Input id="w-gov" value={sv("governingBody")} onChange={set("governingBody")} /></Field>
+            <p className="text-small text-muted">Governing bodies (if any) and their rulebooks are linked in Settings &amp; rules. A governing body never implies rules by itself.</p>
             <Field id="w-fmt" label="Format (overall)" hint="Each event still sets its own format" className="sm:col-span-2"><Input id="w-fmt" value={sv("formatSummary")} onChange={set("formatSummary")} placeholder="e.g. League stage then knockout" /></Field>
           </div>
         )}
@@ -308,7 +305,7 @@ export function TournamentWizard(p: WizardProps) {
             {p.isAdmin && <Checkbox id="w-appr" className="sm:col-span-2" label="Needs approval by a platform administrator before publishing" checked={!!f.requiresApproval} onChange={(e) => setF({ ...f, requiresApproval: e.target.checked })} />}
             <Field id="w-pl" label="Participant limit" error={errors.participantLimit}><Input {...fieldA11y("w-pl", errors.participantLimit)} inputMode="numeric" value={sv("participantLimit")} onChange={set("participantLimit")} /></Field>
             <Field id="w-tl" label="Team limit" error={errors.teamLimit}><Input {...fieldA11y("w-tl", errors.teamLimit)} inputMode="numeric" value={sv("teamLimit")} onChange={set("teamLimit")} /></Field>
-            <Field id="w-docs" label="Required documents" hint="Comma-separated, e.g. BONAFIDE,COLLEGE_ID" error={errors.requiredDocs} className="sm:col-span-2"><Input {...fieldA11y("w-docs", errors.requiredDocs, true)} value={cfg.requiredDocs ?? ""} onChange={(e) => setCfg({ ...cfg, requiredDocs: e.target.value })} className="font-mono" /></Field>
+            <p className="text-small text-muted sm:col-span-2">Governing bodies, rulebooks, eligibility, required documents, team and registration settings are configured in <span className="font-semibold">Settings &amp; rules</span> (from the dashboard) after saving.</p>
             <Field id="w-rules" label="Rules" className="sm:col-span-2"><Textarea id="w-rules" rows={3} value={cfg.rulesText ?? ""} onChange={(e) => setCfg({ ...cfg, rulesText: e.target.value })} /></Field>
             <Field id="w-cn" label="Contact person"><Input id="w-cn" value={cfg.contactName ?? ""} onChange={(e) => setCfg({ ...cfg, contactName: e.target.value })} /></Field>
             <Field id="w-ce" label="Contact email" error={errors.contactEmail}><Input {...fieldA11y("w-ce", errors.contactEmail)} type="email" value={cfg.contactEmail ?? ""} onChange={(e) => setCfg({ ...cfg, contactEmail: e.target.value })} /></Field>

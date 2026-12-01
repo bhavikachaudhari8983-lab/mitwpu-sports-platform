@@ -10,7 +10,7 @@ export async function myGames(studentId: string) {
   const [entries, matches, placings, certificates] = await Promise.all([
     prisma.registration.findMany({ where: { studentId }, include: { event: { include: { sport: true, tournament: { select: { name: true } } } } }, orderBy: { createdAt: "asc" } }),
     prisma.match.findMany({
-      where: { bye: false, OR: [{ homeStudentId: studentId }, { awayStudentId: studentId }, { homeTeamId: { in: teamIds } }, { awayTeamId: { in: teamIds } }] },
+      where: { bye: false, publishedAt: { not: null }, OR: [{ homeStudentId: studentId }, { awayStudentId: studentId }, { homeTeamId: { in: teamIds } }, { awayTeamId: { in: teamIds } }] },
       orderBy: [{ scheduledAt: "asc" }, { round: "asc" }],
       include: {
         event: { include: { sport: true } },

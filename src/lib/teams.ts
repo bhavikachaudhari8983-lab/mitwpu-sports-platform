@@ -1,5 +1,7 @@
 // Squads for team events. A player can only be added if they are APPROVED (identity, age and desk checks done),
 // registered for this event, not already in another squad for it, and — for a school squad — belong to that school.
+import { deleteRegistrationChildren } from "./data-deletion";
+import { deleteStoredFile } from "./storage";
 import { prisma } from "./prisma";
 import { audit, type Actor } from "./audit";
 import { ApiError } from "./api";
@@ -86,7 +88,13 @@ export async function setLocked(teamId: string, locked: boolean, actor: Actor, i
 export async function deleteTeam(teamId: string, actor: Actor, ip: string | null) {
   const t = await loadTeam(teamId);
   if (await prisma.match.count({ where: { OR: [{ homeTeamId: teamId }, { awayTeamId: teamId }], status: { in: ["LIVE", "COMPLETED"] } } })) throw new ApiError(409, "This team has played matches and can't be deleted.");
-  await prisma.team.delete({ where: { id: teamId } });
+  // The team's registration answers / documents / history have no database cascade: removed in the same transaction.
+  const files = await prisma.$transaction(async (tx) => {
+    const keys = await deleteRegistrationChildren(tx, [], [teamId]);
+    await tx.team.delete({ where: { id: teamId } });
+    return keys;
+  });
+  for (const key of files) await deleteStoredFile(key);
   await audit({ actor, action: "TEAM_CHANGED", entityType: "Team", entityId: teamId, summary: `Team deleted: ${t.name}`, ip });
 }
 

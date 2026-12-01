@@ -236,8 +236,8 @@ export async function stageBlocker(tournamentId: string, to: string): Promise<st
       return null;
     }
     case "PARTICIPANTS_CONFIRMED": {
-      const pending = await prisma.registration.count({ where: { ...inT, status: { in: ["SUBMITTED", "PENDING_VERIFICATION", "INCOMPLETE"] } } });
-      const teams = await prisma.team.count({ where: { ...inT, status: { in: ["PENDING_VERIFICATION", "INCOMPLETE"] } } });
+      const pending = await prisma.registration.count({ where: { ...inT, status: { in: ["SUBMITTED", "PENDING_REVIEW", "PENDING_DOCUMENTS", "CORRECTION_REQUESTED", "RESUBMITTED", "PENDING_VERIFICATION", "INCOMPLETE"] } } });
+      const teams = await prisma.team.count({ where: { ...inT, status: { in: ["SUBMITTED", "PENDING_REVIEW", "PENDING_DOCUMENTS", "CORRECTION_REQUESTED", "RESUBMITTED", "PENDING_VERIFICATION"] } } });
       if (pending || teams) return `${pending} entr${pending === 1 ? "y" : "ies"} and ${teams} team(s) are still waiting for a decision.`;
       return null;
     }

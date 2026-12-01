@@ -20,7 +20,7 @@ export async function upgradeToTms(log: (s: string) => void = () => {}) {
   const old = await prisma.registration.findMany({ where: { status: "SUBMITTED" }, include: { student: { select: { status: true } } } });
   let n = 0;
   for (const r of old) {
-    const to = r.student.status === "APPROVED" ? "APPROVED" : r.student.status === "REJECTED" ? "REJECTED" : r.student.status === "DRAFT" ? null : "PENDING_VERIFICATION";
+    const to = r.student.status === "APPROVED" ? "APPROVED" : r.student.status === "REJECTED" ? "REJECTED" : r.student.status === "DRAFT" ? null : "PENDING_REVIEW";
     if (!to) continue;
     await prisma.$transaction([
       prisma.registration.update({ where: { id: r.id }, data: { status: to, regNumber: r.regNumber ?? (await newRegNumber()) } }),
@@ -35,6 +35,11 @@ export async function upgradeToTms(log: (s: string) => void = () => {}) {
   log(`${confirmed.count} past result(s) marked confirmed, ${live.count} live match(es) marked live`);
   await upgradeAccessControl(log);
   await upgradeLifecycle(log);
+  await (await import("./tournament-config-versions")).upgradeSettings(log);
+  await upgradeRegistrations(log);
+  await upgradeSquads(log);
+  await upgradeFixtures(log);
+  await upgradeMatchOps(log);
   // Part 2: collect institution names typed in older records into the review list (links nothing by itself).
   const { scanLegacyNames } = await import("./institution-mapping");
   const scan = await scanLegacyNames({ type: "SYSTEM" });
@@ -101,4 +106,124 @@ export async function upgradeLifecycle(log: (s: string) => void = () => {}) {
     venues++;
   }
   log(`Tournament lifecycle: ${codes} code(s) assigned, ${sports} sport link(s) and ${venues} venue link(s) recorded from existing events and fixtures`);
+}
+
+/**
+ * Registration management (Part 5). Additive and safe to re-run; nothing is deleted:
+ *  - entries and teams are linked to their tournament (from the event) and entries to the athlete's institution record;
+ *  - older status names become the current ones (PENDING_VERIFICATION → PENDING_REVIEW; an entry's INCOMPLETE →
+ *    PENDING_DOCUMENTS; a team's INCOMPLETE → DRAFT, i.e. not yet submitted by its manager), each with a history row;
+ *  - submission dates are filled from the athlete's profile submission (entries) or the squad lock (teams).
+ */
+export async function upgradeRegistrations(log: (s: string) => void = () => {}) {
+  let linked = 0, renamed = 0, dated = 0;
+  const entries = await prisma.registration.findMany({ where: { OR: [{ tournamentId: null }, { institutionId: null }, { status: { in: ["PENDING_VERIFICATION", "INCOMPLETE", "SUBMITTED"] } }, { submittedAt: null }] }, include: { event: { select: { tournamentId: true } }, student: { select: { status: true, institutionId: true, submittedAt: true } } } });
+  for (const r of entries) {
+    const data: Record<string, unknown> = {};
+    if (!r.tournamentId && r.event.tournamentId) data.tournamentId = r.event.tournamentId;
+    if (!r.institutionId && r.student.institutionId) data.institutionId = r.student.institutionId;
+    let to: string | null = null;
+    if (r.status === "PENDING_VERIFICATION") to = "PENDING_REVIEW";
+    else if (r.status === "INCOMPLETE") to = "PENDING_DOCUMENTS";
+    else if (r.status === "SUBMITTED") to = r.student.status === "DRAFT" ? "DRAFT" : "PENDING_REVIEW";
+    if (to) data.status = to;
+    const submitted = r.student.status !== "DRAFT" && !["DRAFT", "STARTED"].includes(to ?? r.status);
+    if (!r.submittedAt && submitted) data.submittedAt = r.student.submittedAt ?? r.createdAt;
+    if (!Object.keys(data).length) continue;
+    await prisma.$transaction([
+      prisma.registration.update({ where: { id: r.id }, data }),
+      ...(to ? [prisma.registrationHistory.create({ data: { registrationId: r.id, fromStatus: r.status, toStatus: to, reason: "Upgraded to registration management (status name updated)", actorName: "System", actorType: "SYSTEM" } })] : []),
+    ]);
+    if (data.tournamentId || data.institutionId) linked++;
+    if (to) renamed++;
+    if (data.submittedAt) dated++;
+  }
+  const teams = await prisma.team.findMany({ where: { OR: [{ tournamentId: null }, { status: { in: ["PENDING_VERIFICATION", "INCOMPLETE"] } }, { submittedAt: null, lockedAt: { not: null } }] }, include: { event: { select: { tournamentId: true } } } });
+  for (const t of teams) {
+    const data: Record<string, unknown> = {};
+    if (!t.tournamentId && t.event.tournamentId) data.tournamentId = t.event.tournamentId;
+    const to = t.status === "PENDING_VERIFICATION" ? "PENDING_REVIEW" : t.status === "INCOMPLETE" ? "DRAFT" : null;
+    if (to) data.status = to;
+    if (!t.submittedAt && t.lockedAt && to !== "DRAFT") data.submittedAt = t.lockedAt;
+    if (!Object.keys(data).length) continue;
+    await prisma.$transaction([
+      prisma.team.update({ where: { id: t.id }, data }),
+      ...(to ? [prisma.registrationHistory.create({ data: { teamId: t.id, fromStatus: t.status, toStatus: to, reason: "Upgraded to registration management (status name updated)", actorName: "System", actorType: "SYSTEM" } })] : []),
+    ]);
+    if (data.tournamentId) linked++;
+    if (to) renamed++;
+    if (data.submittedAt) dated++;
+  }
+  log(`Registrations: ${linked} linked to their tournament/institution, ${renamed} status name(s) updated, ${dated} submission date(s) filled`);
+}
+
+/**
+ * Team & squad management (Part 7). Additive and safe to re-run: teams that predate squad statuses get one matching
+ * where they stand (approved teams → approved, or locked when their roster was locked; in review → pending review;
+ * withdrawn / rejected / cancelled → withdrawn), with a first squad version for approved ones; older pending
+ * replacement requests are named "pending review". Nothing is removed.
+ */
+export async function upgradeSquads(log: (s: string) => void = () => {}) {
+  const teams = await prisma.team.findMany({ where: { squadStatus: "NOT_STARTED", squadVersion: 0 }, include: { members: { include: { student: { select: { fullName: true, sportsId: true } } } } } });
+  let n = 0;
+  for (const t of teams) {
+    const st = t.status;
+    const to = ["APPROVED", "DISQUALIFIED"].includes(st) ? (t.lockedAt ? "LOCKED" : "APPROVED")
+      : ["SUBMITTED", "PENDING_REVIEW", "PENDING_VERIFICATION", "RESUBMITTED", "PENDING_DOCUMENTS", "WAITLISTED"].includes(st) ? "PENDING_REVIEW"
+        : st === "CORRECTION_REQUESTED" ? "CORRECTION_REQUESTED"
+          : ["WITHDRAWN", "REJECTED", "CANCELLED"].includes(st) ? "WITHDRAWN"
+            : t.members.length ? "DRAFT" : null;
+    if (!to) continue;
+    const approved = to === "APPROVED" || to === "LOCKED";
+    await prisma.$transaction([
+      prisma.team.update({ where: { id: t.id }, data: { squadStatus: to, ...(approved ? { squadVersion: 1, squadApprovedAt: t.updatedAt } : {}) } }),
+      prisma.squadEvent.create({ data: { teamId: t.id, action: "STATUS", fromValue: "NOT_STARTED", toValue: to, reason: "Upgraded to squad management (status taken from the team registration)", actorName: "System", actorType: "SYSTEM" } }),
+      ...(approved ? [prisma.squadVersion.create({ data: { teamId: t.id, version: 1, kind: to, snapshot: JSON.stringify({ captainId: t.captainId, viceCaptainId: null, players: t.members.map((m) => ({ studentId: m.studentId, name: m.student.fullName, sportsId: m.student.sportsId, squadRole: m.squadRole, position: m.position, shirt: m.shirt })) }), note: "Squad as it stood before squad management", createdByName: "System" } })] : []),
+    ]);
+    n++;
+  }
+  const r = await prisma.replacementRequest.updateMany({ where: { status: "PENDING" }, data: { status: "PENDING_REVIEW" } });
+  log(`Squads: ${n} team(s) given a squad status, ${r.count} pending replacement request(s) renamed`);
+}
+
+/**
+ * Part 8: events that already have fixtures get a LEGACY draw (version 1, published) built from those fixtures, so
+ * history starts from what exists. No random seed is invented (it wasn't recorded). Fixtures are linked to it and keep
+ * their publication (set by migration 8). Nothing is removed or regenerated. Safe to run again.
+ */
+export async function upgradeFixtures(log: (s: string) => void = () => {}) {
+  const events = await prisma.event.findMany({ where: { matches: { some: {} }, draws: { none: {} } }, include: { matches: { include: { homeTeam: { select: { name: true } }, awayTeam: { select: { name: true } }, homeStudent: { select: { fullName: true } }, awayStudent: { select: { fullName: true } } } } } });
+  for (const ev of events) {
+    const seen = new Map<string, { key: string; name: string; institution: string; division: string | null; seed: number | null; group: string | null; position: number }>();
+    for (const m of ev.matches) for (const [k, n] of [[m.homeTeamId ? `t:${m.homeTeamId}` : m.homeStudentId ? `s:${m.homeStudentId}` : null, m.homeTeam?.name ?? m.homeStudent?.fullName], [m.awayTeamId ? `t:${m.awayTeamId}` : m.awayStudentId ? `s:${m.awayStudentId}` : null, m.awayTeam?.name ?? m.awayStudent?.fullName]] as const) {
+      if (k && !seen.has(k)) seen.set(k, { key: k, name: n ?? "—", institution: "", division: m.division, seed: null, group: m.group, position: seen.size + 1 });
+    }
+    const first = ev.matches.reduce((t, m) => (m.createdAt < t ? m.createdAt : t), new Date());
+    const d = await prisma.draw.create({ data: { eventId: ev.id, version: 1, status: "PUBLISHED", method: "LEGACY", rngSeed: null, format: ev.format ?? "UNKNOWN", config: JSON.stringify({ format: ev.format, seeding: ev.seeding, note: "Recorded from fixtures that existed before draws were tracked" }), entrants: JSON.stringify([...seen.values()]), notes: JSON.stringify(["Fixtures existed before draws were recorded; the random seed and readiness at the time weren't recorded."]), createdByName: "System (upgrade)", createdAt: first, publishedAt: first, lockedAt: first } });
+    await prisma.match.updateMany({ where: { eventId: ev.id, drawId: null }, data: { drawId: d.id } });
+    await prisma.match.updateMany({ where: { eventId: ev.id, publishedAt: null }, data: { publishedAt: first } });
+    log(`Legacy draw recorded for event ${ev.name} (${ev.matches.length} fixtures)`);
+  }
+}
+
+/**
+ * Part 9: gives matches created before match operations their operation status (from the old status and result
+ * status), and renames older protest statuses (OPEN → SUBMITTED, UPHELD → ACCEPTED, with a history entry). Matches
+ * already moved on by Part 9 are left alone. Safe to run again.
+ */
+export async function upgradeMatchOps(log: (s: string) => void = () => {}) {
+  const { opStatusFromLegacy } = await import("./match-ops");
+  const ms = await prisma.match.findMany({ where: { opStatus: "SCHEDULED", status: { not: "SCHEDULED" } }, select: { id: true, status: true, resultStatus: true, bye: true } });
+  for (const m of ms) {
+    const to = opStatusFromLegacy(m);
+    if (to === "SCHEDULED") continue;
+    await prisma.match.update({ where: { id: m.id }, data: { opStatus: to } });
+    await prisma.matchStatusChange.create({ data: { matchId: m.id, fromStatus: "SCHEDULED", toStatus: to, reason: "Set from the match's existing status (upgrade to match operations)", source: "SYSTEM", actorName: "System (upgrade)" } });
+  }
+  if (ms.length) log(`Operation status set for ${ms.length} existing match(es)`);
+  for (const [from, to] of [["OPEN", "SUBMITTED"], ["UPHELD", "ACCEPTED"]] as const) {
+    const ds = await prisma.dispute.findMany({ where: { status: from } });
+    for (const d of ds) await prisma.dispute.update({ where: { id: d.id }, data: { status: to, history: JSON.stringify([...(JSON.parse(d.history || "[]") as unknown[]), { status: to, at: new Date().toISOString(), by: "System (upgrade)", note: `Renamed from ${from}` }]) } });
+    if (ds.length) log(`${ds.length} protest(s) renamed ${from} → ${to}`);
+  }
 }

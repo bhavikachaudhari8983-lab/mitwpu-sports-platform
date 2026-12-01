@@ -84,7 +84,7 @@ export function AcademicStep() {
           <Field id="apaarId" label="APAAR / ABC ID" error={errorFor("apaarId")} hint="Optional · 12 digits">
             <Input {...fieldA11y("apaarId", errorFor("apaarId"), true)} inputMode="numeric" value={values.apaarId} onChange={(e) => set("apaarId", e.target.value.replace(/[^\d ]/g, "").slice(0, 14))} className="font-mono" />
           </Field>
-          <Field id="aiuStudentId" label="AIU Student ID" error={errorFor("aiuStudentId")} hint="Needed for AIU inter-university tournaments. Get it at sports.aiu.ac.in after creating your AIU profile.">
+          <Field id="aiuStudentId" label="AIU Student ID" error={errorFor("aiuStudentId")} hint="Only if a tournament you enter requires it in its rules. Get it at sports.aiu.ac.in after creating your AIU profile.">
             <Input {...fieldA11y("aiuStudentId", errorFor("aiuStudentId"), true)} value={values.aiuStudentId} onChange={(e) => set("aiuStudentId", e.target.value.slice(0, 30))} className="font-mono" />
           </Field>
           <Field id="nsrsId" label="NSRS ID" error={errorFor("nsrsId")} hint="Optional · National Sports Repository System ID">
@@ -112,7 +112,7 @@ export function AcademicStep() {
         <h2 id="aiu-docs" className="text-xl">
           AIU card
         </h2>
-        <p className="text-muted">Only for AIU inter-university tournaments: upload the AIU Sports ID card or Student Certificate you downloaded from sports.aiu.ac.in. The sports office checks it against your university&apos;s eligibility list.</p>
+        <p className="text-muted">Only if a tournament you enter requires it: upload the AIU Sports ID card or Student Certificate you downloaded from sports.aiu.ac.in. The sports office checks it against your university&apos;s eligibility list.</p>
         <DocumentUpload type="AIU_CARD" label="AIU Sports ID card / Student Certificate" docs={draft.documents} onChange={(docs) => setDraft({ ...draft, documents: docs })} />
       </section>
     </div>

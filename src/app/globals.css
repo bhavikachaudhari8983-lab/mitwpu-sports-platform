@@ -220,6 +220,23 @@
   textarea {
     font-size: 1rem;
   }
+  /* A select is as wide as its longest option; never let that push a phone layout sideways. Grid cells may shrink
+     below their content (their text wraps instead), so long names never cause horizontal scrolling. */
+  select {
+    max-width: 100%;
+    text-overflow: ellipsis;
+  }
+  /* Long unbroken values (codes, e-mail addresses, rule strings) wrap instead of widening the page. */
+  p,
+  li,
+  dd,
+  label {
+    overflow-wrap: break-word;
+  }
+  :where(.grid) > *,
+  :where(form.flex, .flex-wrap) > label {
+    min-width: 0;
+  }
   button:not(:disabled),
   [role="button"]:not([aria-disabled="true"]) {
     cursor: pointer;
@@ -421,4 +438,30 @@
 /* A fixed bottom bar (registration Back / Save) must never cover the end of the footer. */
 body:has([data-fixed-bar]) footer {
   padding-bottom: 5.5rem;
+}
+
+/* Management tables on phones and tablets: keep columns readable and let the table scroll sideways inside its own
+   box (never the page), with the first column (the record's name) pinned so you always know which row you're on. */
+@media (max-width: 767px) {
+  .overflow-x-auto > table:not(.table-fluid) {
+    min-width: 44rem;
+  }
+  .overflow-x-auto > table:not(.table-fluid) :is(th, td):first-child {
+    position: sticky;
+    left: 0;
+    z-index: 1;
+    background: var(--surface);
+    box-shadow: 1px 0 0 var(--border);
+  }
+  .overflow-x-auto > table:not(.table-fluid) thead :is(th, td):first-child {
+    background: var(--surface-2);
+  }
+}
+
+@keyframes navprogress {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(300%); }
+}
+@media (prefers-reduced-motion: reduce) {
+  @keyframes navprogress { 0%, 100% { transform: none; width: 100%; } }
 }

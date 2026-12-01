@@ -1,14 +1,14 @@
 // Where each staff role starts, and which areas it may open. Plain module: usable on the server and in the browser.
 // Keep in step with RULES in src/middleware.ts (the server re-checks every request anyway).
 
-const HOME: Record<string, string> = { SUPER_ADMIN: "/admin", ADMIN: "/admin", OFFICIAL: "/desk", MEDICAL: "/medical", COACH: "/coach", TEAM_MANAGER: "/manager", REPRESENTATIVE: "/portal" };
+const HOME: Record<string, string> = { SUPER_ADMIN: "/admin", ADMIN: "/admin", OFFICIAL: "/work", MEDICAL: "/medical", COACH: "/coach", TEAM_MANAGER: "/manager", REPRESENTATIVE: "/portal" };
 
 const AREAS: Record<string, string[]> = {
-  SUPER_ADMIN: ["/admin", "/desk", "/scan", "/score"],
-  ADMIN: ["/admin", "/desk", "/scan", "/score"],
-  OFFICIAL: ["/desk", "/scan", "/score"],
-  MEDICAL: ["/medical"],
-  COACH: ["/coach"],
+  SUPER_ADMIN: ["/admin", "/desk", "/scan", "/score", "/work"],
+  ADMIN: ["/admin", "/desk", "/scan", "/score", "/work"],
+  OFFICIAL: ["/work", "/desk", "/scan", "/score", "/admin/tournaments", "/admin/match-day", "/admin/matches"],
+  MEDICAL: ["/medical", "/work"],
+  COACH: ["/coach", "/work"],
   TEAM_MANAGER: ["/manager"],
   REPRESENTATIVE: ["/portal"],
 };

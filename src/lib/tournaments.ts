@@ -8,13 +8,25 @@ import { getSettings } from "./settings";
 import { ACCEPTS_REGISTRATIONS, STATUS_LABEL, fromLegacyStatus, type LifecycleStatus } from "./tournament-lifecycle";
 
 /** Who may enter a tournament. See the Tournament model. */
-export const TOURNAMENT_SCOPES = ["INTERNAL", "INTER_UNIVERSITY", "AIU"] as const;
+/**
+ * Participation scope: who may take part. Independent of the governing body (e.g. AIU), the host and the format: an
+ * AIU-governed tournament is an inter-university tournament with AIU linked as its governing body (Part 4).
+ * Extend here; "OTHER" carries a custom label in the participation settings.
+ */
+export const TOURNAMENT_SCOPES = ["INTERNAL", "INTER_COLLEGE", "INTER_UNIVERSITY", "OPEN", "INVITATIONAL", "NATIONAL", "INTERNATIONAL", "OTHER"] as const;
 export type TournamentScope = (typeof TOURNAMENT_SCOPES)[number];
 export const SCOPE_LABEL: Record<TournamentScope, string> = {
-  INTERNAL: "Our university only",
-  INTER_UNIVERSITY: "Open to other universities",
-  AIU: "AIU inter-university (AIU Student ID required)",
+  INTERNAL: "MIT-WPU internal",
+  INTER_COLLEGE: "Inter-college",
+  INTER_UNIVERSITY: "Inter-university",
+  OPEN: "Open competition",
+  INVITATIONAL: "Invitational",
+  NATIONAL: "National level",
+  INTERNATIONAL: "International level",
+  OTHER: "Other",
 };
+/** Scopes in which institutions other than the host take part (and the Institutions & Delegations module applies). */
+export const EXTERNAL_SCOPES: readonly TournamentScope[] = ["INTER_COLLEGE", "INTER_UNIVERSITY", "OPEN", "INVITATIONAL", "NATIONAL", "INTERNATIONAL", "OTHER"];
 
 /** Dates are shown and entered in Indian time: the events are in India, whatever timezone the device uses. */
 const IST = "Asia/Kolkata";
@@ -68,7 +80,8 @@ async function uniqueSlug(name: string, exceptId?: string): Promise<string> {
   for (let i = 0; i < 50; i++) {
     const slug = i === 0 ? base : `${base}-${i + 1}`;
     const hit = await prisma.tournament.findUnique({ where: { slug }, select: { id: true } });
-    if (!hit || hit.id === exceptId) return slug;
+    const old = await prisma.tournamentSlug.findUnique({ where: { slug }, select: { tournamentId: true } });
+    if ((!hit || hit.id === exceptId) && (!old || old.tournamentId === exceptId)) return slug;
   }
   throw new ApiError(409, "Choose a different name");
 }
@@ -106,12 +119,16 @@ export async function createTournament(input: TournamentInput, actor: Actor, ip:
 }
 
 export async function updateTournament(id: string, input: TournamentInput, actor: Actor, ip: string | null) {
+  const before = await prisma.tournament.findUnique({ where: { id }, select: { name: true, slug: true } });
+  const newSlug = !before || before.name === input.name.trim() ? (before?.slug ?? (await uniqueSlug(input.name, id))) : await uniqueSlug(input.name, id);
+  // Part 10: the old public address keeps working (redirects to the new slug).
+  if (before && newSlug !== before.slug) await prisma.tournamentSlug.upsert({ where: { slug: before.slug }, create: { slug: before.slug, tournamentId: id }, update: { tournamentId: id } });
   const old = await prisma.tournament.findUnique({ where: { id } });
   if (!old) throw new ApiError(404, "Tournament not found");
   const { opens, closes } = checkInput(input);
   const t = await prisma.tournament.update({
     where: { id },
-    data: { name: input.name.trim(), slug: old.name === input.name.trim() ? old.slug : await uniqueSlug(input.name, id), season: input.season.trim(), startDate: input.startDate, endDate: input.endDate, registrationOpensAt: opens, registrationClosesAt: closes, scope: input.scope, hostInstitution: input.hostInstitution?.trim() || null },
+    data: { name: input.name.trim(), slug: newSlug, season: input.season.trim(), startDate: input.startDate, endDate: input.endDate, registrationOpensAt: opens, registrationClosesAt: closes, scope: input.scope, hostInstitution: input.hostInstitution?.trim() || null },
   });
   const changes: string[] = [];
   if (old.scope !== t.scope) changes.push(`entry ${old.scope} → ${t.scope}`);

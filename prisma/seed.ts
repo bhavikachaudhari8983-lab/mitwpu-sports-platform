@@ -17,7 +17,7 @@ import { DEFAULT_SETTINGS } from "../src/lib/settings";
 import { normaliseName } from "../src/lib/utils";
 import { UNIVERSITY_NAME } from "../src/lib/constants";
 import { schoolCodeFor } from "../src/services/mock/erp";
-import { finaliseResults, generateFixtures, recordResult } from "../src/lib/competition";
+import { finaliseResults, recordResult } from "../src/lib/competition";
 import { syncScoreEvents } from "../src/lib/live-scoring";
 import { upgradeToTms } from "../src/lib/upgrade";
 import { issueForEvent } from "../src/lib/certificates";
@@ -60,6 +60,24 @@ async function main() {
   }
   console.log("Clearing database and uploads…");
   await prisma.$transaction([
+    // Team & squad management (Part 7)
+    prisma.squadEvent.deleteMany(),
+    prisma.squadVersion.deleteMany(),
+    // Verification & eligibility (Part 6)
+    prisma.verificationAppeal.deleteMany(),
+    prisma.verificationReview.deleteMany(),
+    prisma.verificationRequirement.deleteMany(),
+    prisma.verificationCase.deleteMany(),
+    // Registration management (Part 5)
+    prisma.registrationResponse.deleteMany(),
+    prisma.registrationSubmission.deleteMany(),
+    prisma.registrationReview.deleteMany(),
+    prisma.registrationCorrection.deleteMany(),
+    prisma.registrationDocument.deleteMany(),
+    prisma.registrationDeclaration.deleteMany(),
+    prisma.registrationHistory.deleteMany(),
+    prisma.registrationFormField.deleteMany(),
+    prisma.staffNotification.deleteMany(),
     prisma.auditLog.deleteMany(),
     prisma.announcement.deleteMany(),
     prisma.certificate.deleteMany(),
@@ -105,6 +123,18 @@ async function main() {
     prisma.staffUser.deleteMany(),
     prisma.weightCategory.deleteMany(),
     prisma.event.deleteMany(),
+    // Tournament settings & rules (Part 4)
+    prisma.tournamentConfigRevision.deleteMany(),
+    prisma.tournamentGoverningBody.deleteMany(),
+    prisma.tournamentRulebook.deleteMany(),
+    prisma.tournamentRule.deleteMany(),
+    prisma.tournamentCriterion.deleteMany(),
+    prisma.tournamentRequirement.deleteMany(),
+    prisma.tournamentDeadline.deleteMany(),
+    prisma.tournamentInstitutionRole.deleteMany(),
+    prisma.tournamentSettings.deleteMany(),
+    prisma.rulebook.deleteMany(),
+    prisma.governingBody.deleteMany(),
     // Tournament lifecycle history (Part 3)
     prisma.tournamentActivity.deleteMany(),
     prisma.tournamentPostponement.deleteMany(),
@@ -312,7 +342,7 @@ async function main() {
     if (o.minorConsent) {
       await addDoc(student.id, "GUARDIAN_CONSENT", "UPLOAD", await samplePdf("Parent / Guardian Consent", [`I consent to ${acct.name} participating.`, "Signed: Guardian (fictional)"]), "application/pdf", "guardian-consent.pdf", at);
     }
-    for (const r of o.regs) await prisma.registration.create({ data: { studentId: student.id, eventId: r.eventId, weightCategoryId: r.weightCategoryId ?? null } });
+    for (const r of o.regs) await prisma.registration.create({ data: { studentId: student.id, eventId: r.eventId, weightCategoryId: r.weightCategoryId ?? null, status: "SUBMITTED" } });
     if (o.measurement) {
       await prisma.measurement.create({ data: { studentId: student.id, heightCm: o.measurement.h, weightKg: o.measurement.w, measuredById: staff.OFFICIAL, createdAt: daysAgo(o.submittedDaysAgo - 1) } });
     }
@@ -398,7 +428,7 @@ async function main() {
   await addDoc(sujan.id, "PHOTO", "UPLOAD", placeholderPortrait(pp.passportNumber, "official"), "image/png", "photo.png");
   await addDoc(sujan.id, "SELFIE", "CAMERA", placeholderPortrait(pp.passportNumber, "selfie"), "image/png", "selfie.png");
   await addDoc(sujan.id, "MEDICAL_CERT", "UPLOAD", await samplePdf("Medical Fitness Certificate", [`Patient: ${adm.name}`, "Fit to play."]), "application/pdf", "medical.pdf");
-  await prisma.registration.create({ data: { studentId: sujan.id, eventId: eventOf("Football", "MALE").id } });
+  await prisma.registration.create({ data: { studentId: sujan.id, eventId: eventOf("Football", "MALE").id, status: "SUBMITTED" } });
   await prisma.verificationCheck.createMany({
     data: [
       { studentId: sujan.id, type: "MRZ_CHECK", passed: true, details: "All check digits valid" },
@@ -452,11 +482,24 @@ async function main() {
         submittedAt: daysAgo(10), verifiedAt: daysAgo(8), approvedAt: daysAgo(7), approvedById: staff.ADMIN, sportsId: generateSportsId(),
       },
     });
-    for (const eventId of eventIds) await prisma.registration.create({ data: { studentId: st.id, eventId } });
+    for (const eventId of eventIds) await prisma.registration.create({ data: { studentId: st.id, eventId, status: "SUBMITTED" } });
     return st;
   };
   const admin = { type: "STAFF" as const, id: staff.ADMIN, name: "Asha Admin (demo)", role: "SUPER_ADMIN" as const };
   const official = { type: "STAFF" as const, id: staff.OFFICIAL, name: "Omar Official (demo)", role: "OFFICIAL" as const };
+  // Part 8: a draw is made (seed recorded), approved and published; then each round gets a time on the event day
+  // (one slot per round, as before draws existed). Courts are assigned further down.
+  const publishSeedDraw = async (eventId: string) => {
+    const { createDraw, approveDraw, publishDraw } = await import("../src/lib/draws");
+    const { draw } = await createDraw(eventId, { rngSeed: `demo-${eventId.slice(-6)}` }, admin, null, { canApprove: true });
+    await approveDraw(draw.id, admin, null);
+    await publishDraw(draw.id, admin, null);
+    const ev = await prisma.event.findUniqueOrThrow({ where: { id: eventId } });
+    const slot = (ev.periods && ev.periodMinutes ? ev.periods * ev.periodMinutes + 20 : 45) + (ev.breakMinutes ?? 0);
+    const start = ev.eventDate ? new Date(`${ev.eventDate}T09:00:00+05:30`).getTime() : null;
+    if (start == null) return;
+    for (const m of await prisma.match.findMany({ where: { eventId } })) await prisma.match.update({ where: { id: m.id }, data: { scheduledAt: new Date(start + (m.round - 1) * slot * 60_000) } });
+  };
 
   // a) Football men: 4 school squads, league, half played, one match live.
   const football = eventOf("Football", "MALE");
@@ -468,13 +511,20 @@ async function main() {
     const players = [];
     for (let k = 0; k < 7; k++) players.push(await athlete("MALE", code, [football.id], POS[k]));
     for (const pl of players) await prisma.teamMember.create({ data: { teamId: team.id, studentId: pl.id } });
-    await prisma.team.update({ where: { id: team.id }, data: { captainId: players[3].id, lockedAt: daysAgo(2) } });
+    await prisma.team.update({ where: { id: team.id }, data: { captainId: players[3].id, lockedAt: daysAgo(2), squadStatus: "APPROVED" } });
   }
-  await generateFixtures(football.id, admin, null);
+  await publishSeedDraw(football.id);
   const fm = await prisma.match.findMany({ where: { eventId: football.id }, orderBy: [{ round: "asc" }, { slot: "asc" }] });
   const scores: Array<[number, number]> = [[2, 1], [0, 0], [3, 2], [1, 1]];
   for (let k = 0; k < 4; k++) await recordResult(fm[k].id, { homeScore: scores[k][0], awayScore: scores[k][1] }, official, null);
   // A live match scored from a (demo) phone: goal, goal, goal as sport events, synced like a real device.
+  // Part 9: it goes through check-in and readiness first (the demo organiser marks it ready).
+  {
+    const { moveOp, startMatch } = await import("../src/lib/match-ops");
+    await moveOp(fm[4].id, "CHECK_IN_OPEN", admin, { reason: "Check-in opened (demo)" });
+    await moveOp(fm[4].id, "READY", admin, { reason: "Readiness confirmed by the organiser (demo)" });
+    await startMatch(fm[4].id, admin);
+  }
   const t0 = Date.now();
   await syncScoreEvents(fm[4].id, "seed-device-001", [
     { id: "seed-ev-0001", seq: 1, kind: "SCORE", side: "HOME", value: 1, at: new Date(t0 - 600000).toISOString() },
@@ -486,7 +536,8 @@ async function main() {
   const badminton = eventOf("Badminton", "FEMALE", "Singles");
   await prisma.event.update({ where: { id: badminton.id }, data: { format: "KNOCKOUT", shootout: false } });
   for (const code of ["DES", "PHA", "SCI", "LA"]) await athlete("FEMALE", code, [badminton.id]);
-  await generateFixtures(badminton.id, admin, null);
+  await prisma.registration.updateMany({ where: { eventId: badminton.id }, data: { status: "APPROVED" } });
+  await publishSeedDraw(badminton.id);
   for (const m of await prisma.match.findMany({ where: { eventId: badminton.id, bye: false }, orderBy: { round: "asc" } })) {
     const fresh = await prisma.match.findUniqueOrThrow({ where: { id: m.id } });
     if ((fresh.homeTeamId || fresh.homeStudentId) && (fresh.awayTeamId || fresh.awayStudentId)) await recordResult(m.id, { homeScore: 2, awayScore: 1 }, official, null);

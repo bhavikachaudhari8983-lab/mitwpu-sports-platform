@@ -8,12 +8,22 @@ import { adminSuite } from "./admin.mjs";
 import { accessSuite } from "./access.mjs";
 import { institutionsSuite } from "./institutions.mjs";
 import { lifecycleSuite } from "./lifecycle.mjs";
+import { settingsSuite } from "./settings.mjs";
+import { registrationsSuite } from "./registrations.mjs";
+import { verificationSuite } from "./verification.mjs";
+import { squadsSuite } from "./squads.mjs";
+import { fixturesSuite } from "./fixtures.mjs";
+import { matchesSuite } from "./matches.mjs";
+import { portalSuite } from "./portal.mjs";
 
-const SUITES = { signin: signinSuite, student: studentSuite, admin: adminSuite, access: accessSuite, institutions: institutionsSuite, lifecycle: lifecycleSuite };
+const SUITES = { signin: signinSuite, student: studentSuite, admin: adminSuite, access: accessSuite, institutions: institutionsSuite, lifecycle: lifecycleSuite, settings: settingsSuite, registrations: registrationsSuite, verification: verificationSuite, squads: squadsSuite, fixtures: fixturesSuite, matches: matchesSuite, portal: portalSuite };
 const pick = process.argv.slice(2).filter((a) => a in SUITES);
 const browser = await launch();
 const all = [];
-for (const name of pick.length ? pick : Object.keys(SUITES)) {
+// The registrations and verification suites sign athletes in with OTP codes; the earlier suites use up the per-IP OTP limit (15 per
+// 10 minutes), so it runs on its own after a server restart: `node tests/e2e/run.mjs registrations verification` (npm run test:e2e:registrations).
+const DEFAULT = Object.keys(SUITES).filter((n) => n !== "registrations" && n !== "verification");
+for (const name of pick.length ? pick : DEFAULT) {
   try {
     all.push([name, await SUITES[name](browser)]);
   } catch (e) {

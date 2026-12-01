@@ -80,12 +80,10 @@ export function TournamentSettings({ id, config, staff, assignments, courts, rol
             <Field id={`${id}-fee`} label="Entry fee (₹, 0 = free)" hint="Recorded as paid by the registration manager until online payment is connected." error={errors.entryFee}>
               <Input {...fieldA11y(`${id}-fee`, errors.entryFee, true)} inputMode="numeric" value={f.entryFee} onChange={set("entryFee")} />
             </Field>
-            <Field id={`${id}-age`} label="Age cut-off date" hint="Ages are calculated on this date (AIU: 1 July of the session)." error={errors.ageCutoffDate}>
+            <Field id={`${id}-age`} label="Age cut-off date" hint="The date ages are calculated on, as stated in this tournament's own rules." error={errors.ageCutoffDate}>
               <Input {...fieldA11y(`${id}-age`, errors.ageCutoffDate, true)} type="date" value={f.ageCutoffDate} onChange={set("ageCutoffDate")} />
             </Field>
-            <Field id={`${id}-docs`} label="Required documents" hint="Comma-separated, e.g. BONAFIDE,COLLEGE_ID,MEDICAL_CERT" error={errors.requiredDocs} className="sm:col-span-2">
-              <Input {...fieldA11y(`${id}-docs`, errors.requiredDocs, true)} value={f.requiredDocs} onChange={set("requiredDocs")} className="font-mono" />
-            </Field>
+            <p className="text-small text-muted sm:col-span-2">Required documents, eligibility and rules are managed in <a className="underline" href={`/admin/tournaments/${id}/settings`}>Settings &amp; rules</a>.</p>
             <div className="sm:col-span-2">
               <Button type="submit" loading={busy}>Save settings</Button>
             </div>

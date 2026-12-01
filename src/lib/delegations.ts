@@ -280,6 +280,8 @@ export async function withdrawDelegationByInstitution(id: string, reasonText: st
   if (reason.length < 3) throw new ApiError(400, "Give a reason.", { reason: "Required" });
   await prisma.delegation.update({ where: { id }, data: { status: "WITHDRAWN", reviewNote: reason } });
   await logEvent({ entityType: "DELEGATION", entityId: id, institutionId: d.institutionId, tournamentId: d.tournamentId, action: "WITHDRAWN_BY_INSTITUTION", fromStatus: d.status, toStatus: "WITHDRAWN", reason, actor });
+  const { closeRegistrationsForDelegation } = await import("./registration-review");
+  await closeRegistrationsForDelegation(id, "WITHDRAWN", `${d.institution.officialName} withdrew from the tournament: ${reason}`, actor);
   await audit({ actor, action: "DELEGATION_CHANGED", entityType: "Delegation", entityId: id, reason, summary: `${d.institution.officialName} withdrew from ${d.tournament.name}`, details: { institutionId: d.institutionId, tournamentId: d.tournamentId }, ip });
 }
 
@@ -301,6 +303,10 @@ export async function reviewDelegation(id: string, action: ReviewAction, reasonT
     data: { status: spec.to, reviewedAt: now, reviewedById: actor.id, reviewNote: reason, ...(spec.to === "APPROVED" ? { confirmedAt: now } : {}) },
   });
   if (done.count !== 1) throw new ApiError(409, "This delegation changed just now. Reload and try again.");
+  if ((spec.to as string) === "WITHDRAWN") {
+    const { closeRegistrationsForDelegation } = await import("./registration-review");
+    await closeRegistrationsForDelegation(id, "WITHDRAWN", `The delegation of ${d.institution.officialName} was withdrawn${reason ? `: ${reason}` : ""}`, actor);
+  }
   await logEvent({ entityType: "DELEGATION", entityId: id, institutionId: d.institutionId, tournamentId: d.tournamentId, action, fromStatus: d.status, toStatus: spec.to, reason, actor });
   await audit({ actor, action: "DELEGATION_REVIEWED", entityType: "Delegation", entityId: id, reason, summary: `${d.institution.officialName} — ${d.tournament.name}: ${spec.label.toLowerCase()} (${DELEGATION_STATUS_LABEL[spec.to]})`, before: { status: d.status }, after: { status: spec.to }, details: { institutionId: d.institutionId, tournamentId: d.tournamentId }, ip });
 }

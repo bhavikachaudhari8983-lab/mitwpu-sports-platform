@@ -24,5 +24,14 @@ export async function runLifecycleJobs(now = new Date()) {
     await notifyTournament(t.id, "REGISTRATION_CLOSING", `${t.name}: registration closes soon`, `Registration closes ${t.registrationClosesAt!.toLocaleString("en-IN", { timeZone: t.timezone })}. Complete your entry before then.`, { type: "SYSTEM" });
     reminded++;
   }
-  return { closed, reminded, at: now.toISOString() };
+  // Part 5: expired waitlist places and correction deadlines.
+  const { runRegistrationJobs } = await import("./registration-review");
+  const registrations = await runRegistrationJobs(now);
+  // Part 6: documents whose validity has ended.
+  const verification = await (await import("./verification-actions")).runVerificationJobs(now);
+  // Part 7: final roster deadlines.
+  const squads = await (await import("./squad-management")).runSquadJobs(now);
+  // Part 9: "match approaching" notices.
+  const matchReminders = await (await import("./match-ops")).remindUpcomingMatches(now);
+  return { closed, reminded, registrations, verification, squads, matchReminders, at: now.toISOString() };
 }

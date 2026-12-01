@@ -5,7 +5,9 @@ import { ArrowLeft } from "lucide-react";
 import { requireStaffPage } from "@/lib/rbac";
 import { prisma } from "@/lib/prisma";
 import { sideOf } from "@/lib/competition";
-import { LiveScorer, type ServerEvent } from "@/components/competition/live-scorer";
+import { LiveScorer, type ScorerPlayer, type ServerEvent } from "@/components/competition/live-scorer";
+import { configForTournament } from "@/lib/match-config";
+import { OP_LABEL, sheetsOf, type OpStatus } from "@/lib/match-ops";
 import { rulesFor } from "@/lib/sport-rules";
 import { toEngineEvents } from "@/lib/live-scoring";
 import { can } from "@/lib/permissions";
@@ -44,8 +46,17 @@ export default async function ScoreMatch({ params }: { params: Promise<{ matchId
   const rules = rulesFor(m.event.sport.slug, m.event.rules, m.event.format);
   const rows = await prisma.scoreEvent.findMany({ where: { matchId: m.id }, orderBy: [{ at: "asc" }, { seq: "asc" }, { createdAt: "asc" }] });
   const engineEvents = toEngineEvents(rows, rules.model);
-  const serverEvents: ServerEvent[] = rows.map((r, i) => ({ ...engineEvents[i], seq: r.seq ?? 0, at: r.at.toISOString(), deviceId: r.deviceId ?? "server" }));
-  const canConfirm = await can(me, "results.approve", { matchId: m.id });
+  const serverEvents: ServerEvent[] = rows.map((r, i) => ({ ...engineEvents[i], seq: r.seq ?? 0, at: r.at.toISOString(), deviceId: r.deviceId ?? "server", studentId: r.studentId }));
+  const cfg = await configForTournament(m.event.tournamentId);
+  // Players for attribution and substitutions: the approved team sheet (names and shirt numbers only).
+  const sheetPlayers = async (teamId: string | null): Promise<ScorerPlayer[]> => {
+    if (!teamId) return [];
+    const { approved } = await sheetsOf(m.id, teamId);
+    const team = teamId === m.homeTeamId ? m.homeTeam : m.awayTeam;
+    const name = (sid: string) => team?.members.find((x) => x.student.id === sid)?.student.fullName ?? "—";
+    return (approved?.players ?? []).map((pl) => ({ id: pl.studentId, name: name(pl.studentId), shirt: pl.shirt, role: pl.role as "STARTER" | "SUBSTITUTE" }));
+  };
+  const players = { HOME: await sheetPlayers(m.homeTeamId), AWAY: await sheetPlayers(m.awayTeamId) };
   const canCheckIn = await can(me, "checkin.record", { matchId: m.id });
   const att = canCheckIn ? await attendanceFor(m.id) : new Map();
   const person = (type: "STUDENT" | "OFFICIAL", id: string, name: string, sub: string): RosterPerson => {
@@ -86,9 +97,13 @@ export default async function ScoreMatch({ params }: { params: Promise<{ matchId
           rules={rules}
           serverEvents={serverEvents}
           status={m.status}
+          opStatus={m.opStatus}
+          opLabel={OP_LABEL[m.opStatus as OpStatus] ?? m.opStatus}
           resultStatus={m.resultStatus}
           primaryDeviceId={m.primaryDeviceId}
-          canConfirm={canConfirm}
+          multiDevice={cfg.scoringMode === "MULTI_DEVICE"}
+          players={players}
+          matchHref={`/admin/matches/${m.id}`}
         />
       )}
       {home && away && canCheckIn && (

@@ -1,14 +1,14 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { AlertTriangle, ArrowLeft, Award, CalendarClock, CheckCircle2, ClipboardList, Radio, RefreshCw, Users } from "lucide-react";
+import { AlertTriangle, Award, CalendarClock, CheckCircle2, ClipboardList, Radio, RefreshCw, Users } from "lucide-react";
 import { requireTournamentPage } from "@/lib/rbac";
 import { tournamentDashboard } from "@/lib/tournament-dashboard";
 import { REPORTS, PDF_REPORTS } from "@/lib/tournament-reports";
 import { ENTRY_LABEL, type EntryStatus } from "@/lib/entries";
 import { formatIst } from "@/lib/tournaments";
 import { can } from "@/lib/permissions";
-import { PHASE_TONE, phaseOf, statusText } from "@/lib/tournament-lifecycle";
+import { phaseOf } from "@/lib/tournament-lifecycle";
 import { quickActions, tournamentTimeline } from "@/lib/tournament-list";
 import { CATEGORY_LABEL, COMPETITION_TYPE_LABEL, VISIBILITY_INFO, applyDeadlines, publishProblems } from "@/lib/tournament-workflows";
 import { SCOPE_LABEL, registrationWindowProblem, type TournamentScope } from "@/lib/tournaments";
@@ -19,8 +19,9 @@ import { TournamentSettings } from "@/components/admin/tournament-settings";
 import { TournamentImageUpload } from "@/components/tournaments/lifecycle-panels";
 import { Card, CardBody, CardHeader, DefinitionList, PageHeader } from "@/components/ui/card";
 import { StatCard } from "@/components/admin/stat-card";
-import { Alert, Badge } from "@/components/ui/badge";
+import { Alert } from "@/components/ui/badge";
 import { buttonClass } from "@/components/ui/button";
+import { WorkflowGuide } from "@/components/tournaments/workflow-guide";
 
 export const metadata: Metadata = { title: "Tournament dashboard" };
 export const dynamic = "force-dynamic";
@@ -35,7 +36,7 @@ export default async function TournamentDashboard({ params }: { params: Promise<
   const t = d.tournament;
   const isAdmin = isGlobalAdmin(me);
   const sum = (o: Record<string, number>, keys?: string[]) => Object.entries(o).filter(([k]) => !keys || keys.includes(k)).reduce((a, [, v]) => a + v, 0);
-  const pendingEntries = sum(d.entries, ["SUBMITTED", "PENDING_VERIFICATION", "INCOMPLETE"]);
+  const pendingEntries = sum(d.entries, ["SUBMITTED", "PENDING_REVIEW", "PENDING_DOCUMENTS", "CORRECTION_REQUESTED", "RESUBMITTED", "PENDING_VERIFICATION", "INCOMPLETE"]);
   const phase = phaseOf(d.stage);
   const [actions, host, sports, venueLinks, assignments, staffList, courts, delegations, invitations, postponement, timeline, canHistory, canStaff, problems, lastPause] = await Promise.all([
     quickActions(t, me),
@@ -54,6 +55,17 @@ export default async function TournamentDashboard({ params }: { params: Promise<
     ["DRAFT", "UNDER_REVIEW", "APPROVED"].includes(d.stage) ? publishProblems(id) : Promise.resolve([] as string[]),
     d.stage === "SUSPENDED" ? prisma.tournamentStatusChange.findFirst({ where: { tournamentId: id, toStatus: "SUSPENDED" }, orderBy: { createdAt: "desc" } }) : null,
   ]);
+  const [squadsPending, openCases, eventsWithoutFixtures, unpublishedMatches, eventsNotFinal] = await Promise.all([
+    prisma.team.count({ where: { tournamentId: id, squadStatus: "PENDING_REVIEW" } }),
+    prisma.verificationCase.count({ where: { tournamentId: id, status: { in: ["NOT_STARTED", "PENDING", "UNDER_REVIEW", "NEEDS_CORRECTION"] } } }),
+    prisma.event.count({ where: { tournamentId: id, active: true, format: { not: "RACE" }, matches: { none: {} } } }),
+    prisma.match.count({ where: { event: { tournamentId: id }, bye: false, publishedAt: null, status: { not: "CANCELLED" } } }),
+    prisma.event.count({ where: { tournamentId: id, active: true, resultsFinal: false, matches: { some: {} } } }),
+  ]);
+  const waitingTeams = sum(d.teams, ["SUBMITTED", "PENDING_REVIEW", "PENDING_DOCUMENTS", "CORRECTION_REQUESTED", "RESUBMITTED", "PENDING_VERIFICATION"]);
+  // The guide's main button is the natural next step of the process (never a skip such as "Complete" during registration).
+  const NEXT_ORDER = ["submit", "decide", "publish", "open-registration", "close-registration", "advance", "confirm-dates", "resume", "resume-postponed"];
+  const primary = NEXT_ORDER.map((k) => actions.find((a) => a.action === k)).find(Boolean) ?? (d.stage === "TOURNAMENT_IN_PROGRESS" ? actions.find((a) => a.action === "complete") : undefined);
   const canEditImages = !["COMPLETED", "CANCELLED", "ARCHIVED"].includes(phase) && (await can(me, "tournaments.update", { tournamentId: id }));
   const venueName = new Map((await prisma.venue.findMany({ where: { id: { in: venueLinks.map((v) => v.venueId) } }, select: { id: true, name: true } })).map((v) => [v.id, v.name]));
   const organisers = assignments.filter((a) => a.role === "TOURNAMENT_ADMIN" || a.role === "ORGANIZER");
@@ -69,22 +81,19 @@ export default async function TournamentDashboard({ params }: { params: Promise<
   const settingsConfig = { description: t.description ?? "", venueText: t.venueText ?? "", timezone: t.timezone, rulesText: t.rulesText ?? "", termsText: t.termsText ?? "", withdrawalPolicy: t.withdrawalPolicy ?? "", disqualificationRules: t.disqualificationRules ?? "", organisingCommittee: t.organisingCommittee ?? "", sponsorsText: t.sponsorsText ?? "", contactName: t.contactName ?? "", contactEmail: t.contactEmail ?? "", contactPhone: t.contactPhone ?? "", emergencyInfo: t.emergencyInfo ?? "", requiredDocs: t.requiredDocs ?? "", entryFee: t.entryFee == null ? "" : String(t.entryFee), ageCutoffDate: t.ageCutoffDate ?? "" };
   return (
     <div className="space-y-6">
-      <Link href="/admin/tournaments" className="-ml-2 inline-flex min-h-11 items-center gap-1 rounded-lg px-2 font-medium text-muted hover:text-fg"><ArrowLeft className="size-4" aria-hidden /> All tournaments</Link>
-      <PageHeader title={t.name} description={`${t.code ?? ""} · Season ${t.season}${t.edition ? ` · ${t.edition}` : ""} · ${d.events} event(s)`} actions={
-          <span className="flex flex-wrap items-center gap-2">
-            <Badge tone={PHASE_TONE[phase]}>{statusText(d.stage)}</Badge>
-            <Link href={`/admin/tournaments/${id}/institutions`} className={buttonClass("outline", "sm")}>Institutions & delegations</Link>
-            {t.visibility !== "PRIVATE" && !["DRAFT", "UNDER_REVIEW", "APPROVED"].includes(d.stage) && <Link href={`/tournaments/${t.slug}`} className={buttonClass("outline", "sm")} target="_blank">Public page</Link>}
-            {isAdmin && <a href={`/api/admin/tournaments/${id}/venue-pack`} className={buttonClass("outline", "sm")} title="For venues without internet: load this on a laptop running the platform on the venue Wi-Fi">Download venue pack</a>}
-          </span>
+      <PageHeader title={t.name} description={`${t.code ?? ""} · Season ${t.season}${t.edition ? ` · ${t.edition}` : ""} · ${d.events} event${d.events === 1 ? "" : "s"}`} actions={
+          isAdmin ? <a href={`/api/admin/tournaments/${id}/venue-pack`} className={buttonClass("outline", "sm")} title="For venues without internet: load this on a laptop running the platform on the venue Wi-Fi">Download venue pack</a> : undefined
         } />
+      <WorkflowGuide tournamentId={id} stage={d.stage} resumeStage={t.resumeStatus} workflow={{ requiresApproval: t.requiresApproval, hasRegistration: t.hasRegistration }} nextLabel={d.nextLabel} nextBlocker={d.nextBlocker}
+        nextAction={primary ? { label: primary.label, href: primary.action === "edit" ? `/admin/tournaments/${id}/edit` : `/admin/tournaments/${id}/manage?action=${primary.action}` } : null}
+        counts={{ waitingEntries: pendingEntries, waitingTeams, squadsPending, openCases, eventsWithoutFixtures, unpublishedMatches, liveMatches: d.matches.LIVE ?? 0, toPlay: d.matches.SCHEDULED ?? 0, resultsPending: d.results.PENDING_CONFIRMATION ?? 0, disputes: d.disputes, eventsNotFinal, certificates: d.certs }} />
       {d.stage === "SUSPENDED" && <Alert tone="warning" title="Paused">{lastPause?.reason ?? "Paused"} — since {lastPause ? formatIst(lastPause.createdAt) : ""}. Scoring is blocked; scores are kept.</Alert>}
       {d.stage === "POSTPONED" && <Alert tone="warning" title={t.postponementState === "NEW_DATE_CONFIRMED" ? "Postponed — new dates confirmed" : "Postponed — new date pending"}>{postponement?.reason}{postponement ? ` (was ${postponement.previousStartDate ?? "?"} to ${postponement.previousEndDate ?? "?"})` : ""}</Alert>}
       {d.stage === "CANCELLED" && <Alert tone="danger" title="Cancelled">All records are kept. {isAdmin ? "You can reopen it from the actions below." : ""}</Alert>}
       {warnings.length > 0 && <Alert tone="warning" title="Needs attention"><ul className="list-disc pl-5">{warnings.map((w, i) => <li key={i}>{w}</li>)}</ul></Alert>}
-      {actions.length > 0 && (
+      {actions.filter((a) => a !== primary).length > 0 && (
         <nav aria-label="Actions" className="flex flex-wrap gap-2">
-          {actions.map((a) => <Link key={`${a.action}-${a.label}`} href={a.action === "edit" ? `/admin/tournaments/${id}/edit` : `/admin/tournaments/${id}/manage?action=${a.action}`} className={buttonClass(a.tone === "primary" ? "primary" : a.tone === "danger" ? "danger" : "outline", "sm")}>{a.label}</Link>)}
+          {actions.filter((a) => a !== primary).map((a) => <Link key={`${a.action}-${a.label}`} href={a.action === "edit" ? `/admin/tournaments/${id}/edit` : `/admin/tournaments/${id}/manage?action=${a.action}`} className={buttonClass(a.tone === "danger" ? "danger" : "outline", "sm")}>{a.label}</Link>)}
         </nav>
       )}
       <div className="grid gap-6 lg:grid-cols-3">
@@ -199,6 +208,7 @@ export default async function TournamentDashboard({ params }: { params: Promise<
           <CardHeader title="Activity history" description="Every stage change and lifecycle action, newest first. Not editable." />
           <CardBody>
             <ul className="divide-y divide-border text-small">
+              {!timeline.length && <li className="py-2 text-muted">No stage changes or lifecycle actions recorded yet.</li>}
               {timeline.map((x) => <li key={x.id} className="py-2"><span className="text-muted">{formatIst(x.at)}</span> · {x.actor} · <span className="font-semibold">{x.title}</span>{x.kind !== "STATUS" && (x.oldValue || x.newValue) ? ` (${x.oldValue ?? "—"} → ${x.newValue ?? "—"})` : ""}{x.reason ? ` — ${x.reason}` : ""}{x.notes ? ` · ${x.notes}` : ""}</li>)}
             </ul>
           </CardBody>

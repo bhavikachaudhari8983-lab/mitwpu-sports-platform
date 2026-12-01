@@ -47,6 +47,7 @@ after(async () => {
   await prisma.scoreEvent.deleteMany({ where: { matchId: { in: ids.matches } } });
   await prisma.syncBatch.deleteMany({ where: { matchId: { in: ids.matches } } });
   await prisma.dispute.deleteMany({ where: { matchId: { in: ids.matches } } });
+  for (const t of ["syncConflict", "matchResult", "matchStatusChange", "matchIncident", "matchSubstitution"] as const) await (prisma[t] as unknown as { deleteMany: (a: unknown) => Promise<unknown> }).deleteMany({ where: { matchId: { in: ids.matches } } });
   await prisma.matchOfficial.deleteMany({ where: { matchId: { in: ids.matches } } });
   await prisma.match.deleteMany({ where: { id: { in: ids.matches } } });
   await prisma.event.deleteMany({ where: { id: ids.event } });
@@ -69,6 +70,12 @@ test("permissions: the assigned scorer may score but not confirm; the referee ma
 });
 
 test("offline replay is idempotent; a second device is refused; nothing is double-counted", async () => {
+  // Part 9: scoring starts only once the match is running.
+  await assert.rejects(syncScoreEvents(semiId, "deviceAAAA01", [pt("HOME")], scorer).then((r) => { if (r.conflicts[0]?.kind === "NOT_IN_PROGRESS") throw new ApiError(409, r.conflicts[0].reason); }), (e: unknown) => e instanceof ApiError && e.status === 409);
+  const { moveOp, startMatch } = await import("../../src/lib/match-ops");
+  await moveOp(semiId, "CHECK_IN_OPEN", referee);
+  await moveOp(semiId, "READY", referee);
+  await startMatch(semiId, referee);
   const batch = [pt("HOME"), pt("HOME"), pt("AWAY")];
   const r1 = await syncScoreEvents(semiId, "deviceAAAA01", batch, scorer);
   assert.equal(r1.accepted.length, 3);
@@ -79,13 +86,15 @@ test("offline replay is idempotent; a second device is refused; nothing is doubl
   // Another phone tries to score the same match.
   const r3 = await syncScoreEvents(semiId, "deviceBBBB02", [pt("AWAY")], scorer);
   assert.equal(r3.conflicts.length, 1);
+  assert.equal(r3.conflicts[0].kind, "NOT_PRIMARY");
+  assert.equal(await prisma.syncConflict.count({ where: { matchId: semiId, status: "OPEN" } }), 2, "the refused events are kept for review (including the rejected first attempt)");
   assert.equal(r3.state.parts[0].away, 1, "the other device's point is not counted");
   // Same id, different content → conflict, original kept.
   const tampered = { ...batch[0], side: "AWAY" as const };
   const r4 = await syncScoreEvents(semiId, "deviceAAAA01", [tampered], scorer);
   assert.equal(r4.conflicts.length, 1);
   const batches = await prisma.syncBatch.count({ where: { matchId: semiId } });
-  assert.equal(batches, 4, "every upload is recorded");
+  assert.equal(batches, 5, "every upload is recorded");
 });
 
 test("undo is a reversal row; submit needs a decided match; result waits for the referee", async () => {
@@ -120,7 +129,9 @@ test("a dispute hides the result until resolved; rejecting it confirms the resul
   assert.equal(standings(ms, 3, 1).find((r) => r.studentId === ids.students[0])?.p ?? 0, 0, "disputed result not counted");
   await assert.rejects(confirmResult(semiId, referee, null), (e: unknown) => e instanceof ApiError && e.status === 409);
   const d = await prisma.dispute.findFirstOrThrow({ where: { matchId: semiId } });
-  await resolveDispute(d.id, "REJECTED", "Video shows the shuttle was in", referee, null);
+  // The official who lodged the protest can't decide it; someone else does.
+  await assert.rejects(resolveDispute(d.id, "REJECTED", "Video shows the shuttle was in", referee, null), (e: unknown) => e instanceof ApiError && e.status === 403);
+  await resolveDispute(d.id, "REJECTED", "Video shows the shuttle was in", scorer, null);
   semi = await prisma.match.findUniqueOrThrow({ where: { id: semiId } });
   assert.equal(semi.resultStatus, "CONFIRMED");
 });

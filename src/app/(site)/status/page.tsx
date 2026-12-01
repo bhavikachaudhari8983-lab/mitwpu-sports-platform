@@ -24,11 +24,13 @@ import { myGames } from "@/lib/my-games";
 import { announcementsForStudent } from "@/lib/announcements";
 import { registrationWindowProblem } from "@/lib/tournaments";
 import { registrationReference } from "@/lib/notifications";
+import { ENTRY_LABEL } from "@/lib/entries";
 import { NotificationList } from "@/components/status/notification-list";
 import { PageHero } from "@/components/layout/page-hero";
 import { SSO_ERRORS, ssoPrompt, universitySso } from "@/lib/university-sso";
 
 export const metadata: Metadata = { title: "My account" };
+const CLOSED_ENTRY = ["WITHDRAWN", "CANCELLED", "REJECTED", "DISQUALIFIED"];
 export const dynamic = "force-dynamic";
 
 export default async function StatusPage({ searchParams }: { searchParams: Promise<{ sso?: string }> }) {
@@ -78,7 +80,7 @@ export default async function StatusPage({ searchParams }: { searchParams: Promi
     const events = await prisma.event.findMany({ where: { active: true, sport: { active: true } }, include: { sport: { include: { weightCategories: true } }, ageCategory: true, tournament: true }, orderBy: [{ sport: { name: "asc" } }, { name: "asc" }] });
     const taken = await entryCounts(events.map((e) => e.id), s.id);
     options = events
-      .filter((e) => !s.registrations.some((r) => r.eventId === e.id))
+      .filter((e) => !s.registrations.some((r) => r.eventId === e.id && !CLOSED_ENTRY.includes(r.status)))
       .filter((e) => !eventIneligibility(e, { gender: s.gender, dob: s.dob, cutoff }))
       .filter((e) => !registrationWindowProblem(e.tournament)) // only events still open for registration
       .filter((e) => e.maxEntries == null || (taken.get(e.id) ?? 0) < e.maxEntries)
@@ -226,7 +228,7 @@ export default async function StatusPage({ searchParams }: { searchParams: Promi
         </Card>
 
         <Card>
-          <CardHeader title="Events" description={canChange ? "Withdraw straight away, or ask to change an event. One change request at a time." : undefined} />
+          <CardHeader title="Events" description={canChange ? "Withdraw straight away, or ask to change an event. One change request at a time." : undefined} action={<Link href="/registrations" className="text-small font-semibold underline underline-offset-4">My registrations →</Link>} />
           <CardBody>
             {lastDecided && (
               <Alert tone={lastDecided.status === "APPROVED" ? "success" : "neutral"} className="mb-3" title={`Change ${lastDecided.fromEvent.name} → ${lastDecided.toEvent.name} ${lastDecided.status === "APPROVED" ? "approved" : "declined"}`}>
@@ -240,7 +242,8 @@ export default async function StatusPage({ searchParams }: { searchParams: Promi
                 {s.registrations.map((r) => (
                   <li key={r.id} className="rounded-lg bg-surface-2 p-3">
                     <p className="font-semibold">
-                      {r.event.sport.name} · {r.event.name}
+                      {r.event.sport.name} · {r.event.name}{" "}
+                      <Link href={`/registrations/${r.id}`} className="text-small font-normal underline underline-offset-4">{ENTRY_LABEL[r.status] ?? r.status}{r.regNumber ? ` · ${r.regNumber}` : ""}</Link>
                     </p>
                     <p className="flex flex-wrap gap-x-3 text-small text-muted">
                       {r.event.eventDate && (
@@ -258,7 +261,7 @@ export default async function StatusPage({ searchParams }: { searchParams: Promi
                       {r.weightCategory && <span>Weight class {r.weightCategory.name} (weigh-in on event day)</span>}
                     </p>
                     {pendingChange?.fromEventId === r.eventId && <p className="mt-1 text-small font-medium text-info-fg">Change to {pendingChange.toEvent.name} requested — waiting for the sports office.</p>}
-                    {canChange && <EventChangeButtons eventId={r.eventId} eventName={r.event.name} options={options} canWithdraw={s.registrations.length > 1} hasPendingRequest={!!pendingChange} />}
+                    {canChange && !CLOSED_ENTRY.includes(r.status) && <EventChangeButtons eventId={r.eventId} eventName={r.event.name} options={options} canWithdraw={s.registrations.filter((x) => !CLOSED_ENTRY.includes(x.status)).length > 1} hasPendingRequest={!!pendingChange} />}
                   </li>
                 ))}
               </ul>

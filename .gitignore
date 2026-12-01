@@ -27,3 +27,7 @@ tests/e2e/.artifacts/
 uploads-e2e/
 .vercel
 .env*
+
+# local test databases
+/*.db
+/*.db-journal

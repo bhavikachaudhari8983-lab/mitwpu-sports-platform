@@ -30,7 +30,6 @@ export default async function TournamentInstitutionsPage({ params, searchParams 
   const sel = "mt-1 block min-h-11 rounded-lg border border-border-strong bg-surface px-3";
   return (
     <div className="space-y-6">
-      <p><Link href={`/admin/tournaments/${id}`} className="text-small underline underline-offset-4">← {t.name}</Link></p>
       <PageHeader title="Institutions & delegations" description={`${t.name}: who is invited and which institutions have registered. Institutions come from the shared registry; each takes part through one delegation.`} />
       {t.scope === "INTERNAL" && <p className="rounded-lg border border-border p-3 text-small">This tournament is for MIT-WPU only, so other institutions can&apos;t be invited. Change who can take part in the tournament settings first.</p>}
       {canInvite && t.scope !== "INTERNAL" && <InviteInstitutions tournamentId={id} />}

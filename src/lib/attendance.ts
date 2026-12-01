@@ -8,7 +8,7 @@ import { audit, type Actor } from "./audit";
 
 export const ATTENDANCE = ["PRESENT", "LATE", "NO_SHOW", "EXCUSED"] as const;
 export type AttendanceStatus = (typeof ATTENDANCE)[number];
-const EXCLUDED = ["REJECTED", "WITHDRAWN", "DISQUALIFIED", "WAITLISTED", "INCOMPLETE"];
+const EXCLUDED = ["REJECTED", "WITHDRAWN", "DISQUALIFIED", "WAITLISTED", "INCOMPLETE", "CANCELLED", "DRAFT", "STARTED"];
 
 async function loadMatch(matchId: string) {
   const m = await prisma.match.findUnique({
@@ -44,19 +44,21 @@ export async function checkIn(
 ) {
   const m = await loadMatch(matchId);
   if (m.status === "CANCELLED") throw new ApiError(409, "This match is cancelled.");
-  let rechecked = false;
-  if (subject.type === "STUDENT" && (status === "PRESENT" || status === "LATE")) {
-    const problem = await eligibilityProblem(matchId, subject.id);
-    if (problem) throw new ApiError(409, `Can't check in: ${problem}`);
-    rechecked = true;
+  // Part 9: athletes and teams go through match-day check-in (eligibility flags, exceptions, readiness).
+  if (subject.type !== "OFFICIAL") {
+    const { recordCheckin } = await import("./match-ops");
+    const st = status === "NO_SHOW" || status === "EXCUSED" ? "ABSENT" : status;
+    const r = await recordCheckin(matchId, { type: subject.type, id: subject.id }, st, opts.notes ?? (status === "EXCUSED" ? "Excused" : null), actor, ip, method);
+    if (r.flag) throw new ApiError(409, `Can't check in: ${r.flag}. Recorded as not eligible.`);
+    return r.row;
   }
-  if (subject.type === "TEAM" && subject.id !== m.homeTeamId && subject.id !== m.awayTeamId) throw new ApiError(400, "This team isn't in the match.");
-  if (subject.type === "OFFICIAL" && !m.officials.some((o) => o.staffId === subject.id)) throw new ApiError(400, "This official isn't assigned to the match.");
+  const rechecked = false;
+  if (!m.officials.some((o) => o.staffId === subject.id)) throw new ApiError(400, "This official isn't assigned to the match.");
   if ((status === "NO_SHOW" || status === "EXCUSED") && !opts.notes?.trim()) throw new ApiError(400, "Add a note for a no-show or excused absence.", { notes: "Required" });
   const row = await prisma.attendance.create({
     data: { matchId, tournamentId: m.event.tournamentId, subjectType: subject.type, subjectId: subject.id, status, method, equipmentOk: opts.equipmentOk ?? null, eligibilityRechecked: rechecked, notes: opts.notes?.trim() || null, checkedById: actor.id, checkedByName: actor.name },
   });
-  await audit({ actor, action: "COMPETITION_CHANGED", entityType: "Attendance", entityId: row.id, studentId: subject.type === "STUDENT" ? subject.id : null, summary: `${m.event.name} ${m.roundLabel}: ${subject.type.toLowerCase()} ${status.toLowerCase().replace("_", " ")} (${method.toLowerCase()})`, ip });
+  await audit({ actor, action: "COMPETITION_CHANGED", entityType: "Attendance", entityId: row.id, studentId: null, summary: `${m.event.name} ${m.roundLabel}: ${subject.type.toLowerCase()} ${status.toLowerCase().replace("_", " ")} (${method.toLowerCase()})`, ip });
   return row;
 }
 

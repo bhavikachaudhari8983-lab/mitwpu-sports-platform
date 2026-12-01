@@ -3,7 +3,8 @@ import { route, ok, parseJson, clientIp, ApiError } from "@/lib/api";
 import { requireStaffApi, staffActor } from "@/lib/rbac";
 import { recordResult } from "@/lib/competition";
 import { can, requirePermission } from "@/lib/permissions";
-import { confirmResult, raiseDispute, resolveDispute, setPrimaryDevice, stateOf, submitResult, syncScoreEvents } from "@/lib/live-scoring";
+import { setPrimaryDevice, stateOf, syncScoreEvents } from "@/lib/live-scoring";
+import { approveResult, raiseDispute, submitResult, updateDispute } from "@/lib/match-results";
 
 const id = z.string().regex(/^[A-Za-z0-9_-]{8,64}$/, "Invalid id");
 const event = z.object({
@@ -17,6 +18,10 @@ const event = z.object({
   detail: z.string().max(120).nullish(),
   period: z.string().max(20).nullish(),
   reversesId: id.nullish(),
+  studentId: z.string().min(1).max(64).nullish(),
+  clockMs: z.number().int().min(0).max(24 * 3600_000).nullish(),
+  reason: z.string().max(300).nullish(),
+  bowlerId: z.string().min(1).max(64).nullish(),
   at: z.string().max(40),
 });
 const score = z.coerce.number().int().min(0).max(999);
@@ -39,7 +44,7 @@ export const GET = route<{ params: Promise<{ matchId: string }> }>(async (_req, 
   const staff = await requireStaffApi(["ADMIN", "OFFICIAL"]);
   await requirePermission(staff, "matches.score", { matchId });
   const { match, state } = await stateOf(matchId);
-  return ok({ state, status: match.status, resultStatus: match.resultStatus, primaryDeviceId: match.primaryDeviceId, serverTime: new Date().toISOString() });
+  return ok({ state, status: match.status, opStatus: match.opStatus, resultStatus: match.resultStatus, primaryDeviceId: match.primaryDeviceId, serverTime: new Date().toISOString() });
 });
 
 /** Scoring and result workflow. Every action checks its own permission on the server, scoped to this match. */
@@ -61,15 +66,16 @@ export const POST = route<{ params: Promise<{ matchId: string }> }>(async (req, 
       break;
     case "confirm":
       await requirePermission(staff, "results.approve", { matchId });
-      await confirmResult(matchId, actor, ip);
+      await approveResult(matchId, null, actor, ip);
       break;
     case "dispute":
       if (!(await can(staff, "results.approve", { matchId })) && !(await can(staff, "disputes.manage", { matchId }))) throw new ApiError(403, "You do not have permission to do this.");
-      await raiseDispute(matchId, input.raisedBy, input.reason, actor, ip);
+      await raiseDispute(matchId, { type: "OFFICIAL", staff: actor }, { reason: input.reason, description: `Raised for ${input.raisedBy}` }, ip);
       break;
     case "resolve":
       await requirePermission(staff, "disputes.manage", { matchId });
-      await resolveDispute(input.disputeId, input.decision, input.resolution, actor, ip);
+      { const d = await (await import("@/lib/prisma")).prisma.dispute.findUnique({ where: { id: input.disputeId }, select: { matchId: true } }); if (!d || d.matchId !== matchId) throw new ApiError(404, "Dispute not found"); }
+      await updateDispute(input.disputeId, input.decision === "UPHELD" ? "ACCEPTED" : "REJECTED", { note: input.resolution }, actor, ip);
       break;
     case "handover":
       await requirePermission(staff, "fixtures.manage", { matchId });

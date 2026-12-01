@@ -29,7 +29,7 @@ export default async function StaffLoginPage({ searchParams }: { searchParams: P
       </div>
       <Card>
         <CardBody>
-          <StaffLoginForm callbackUrl={callbackUrl} demo={isDemoMode()} initialError={error ? "Sign-in failed. Please try again." : undefined} />
+          <StaffLoginForm callbackUrl={callbackUrl} demoAccounts={isDemoMode() ? (await import("@/lib/demo-accounts")).LOCAL_DEMO_ACCOUNTS : []} initialError={error ? "Sign-in failed. Please try again." : undefined} />
         </CardBody>
       </Card>
       <p className="mt-4 text-center text-small"><Link href="/staff/forgot" className="underline underline-offset-4">Forgot your password?</Link></p>

@@ -252,6 +252,9 @@ export async function setInstitutionStatus(id: string, to: InstitutionStatus, in
   });
   await logEvent({ entityType: "INSTITUTION", entityId: id, institutionId: id, action: "STATUS", fromStatus: inst.status, toStatus: to, reason: reason ?? input.notes ?? null, actor, details: verifying ? { method: input.method } : undefined });
   await audit({ actor, action: "INSTITUTION_STATUS_CHANGED", entityType: "Institution", entityId: id, reason, summary: `${inst.officialName}: ${INSTITUTION_STATUS_LABEL[inst.status as InstitutionStatus] ?? inst.status} → ${INSTITUTION_STATUS_LABEL[to]}`, before: { status: inst.status }, after: { status: to, ...(verifying ? { method: input.method } : {}) }, details: { institutionId: id }, ip });
+  // Part 6: criteria about the institution's registry status are re-evaluated in its athletes' cases.
+  const { syncCase } = await import("./verification");
+  for (const c of await prisma.verificationCase.findMany({ where: { institutionId: id }, select: { tournamentId: true, studentId: true } })) await syncCase(c.tournamentId, c.studentId, { actor }).catch(() => {});
   return updated;
 }
 

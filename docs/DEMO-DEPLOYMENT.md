@@ -1,6 +1,6 @@
 # Teacher demonstration deployment (1 Dec 2026)
 
-**URL:** https://mitwpu-sports-platform.vercel.app (Vercel production, commit `6861a10` on branch
+**URL:** https://mitwpu-sports-platform.vercel.app (Vercel production, commit `0aeac32` on branch
 `release/demo-2026-12-01`)
 
 ## What runs where
@@ -48,7 +48,9 @@
   - each matches only its new private password;
   - no account accepts a published seed password;
   - the Organiser and representative roles are in place.
-- **Local tests on the deployed commit:** unit 174 / 174, browser 147 / 147.
+- **Athlete paths:** no "Register as an athlete" button anywhere. `/register` and `/status` explain that athlete
+  sign-in isn't connected yet, and the home page offers "Browse tournaments".
+- **Local tests on the deployed commit:** unit 175 / 175, browser 147 / 147.
 
 ## Not verified by the assistant
 Signing in on the deployed site, which needs typing a password into production. **Please check this before showing

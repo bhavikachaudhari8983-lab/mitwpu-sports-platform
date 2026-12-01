@@ -13,6 +13,8 @@ import { Alert, Badge, StatusBadge } from "@/components/ui/badge";
 import { ButtonLink } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/feedback";
 import { StatusLogin } from "@/components/status/status-login";
+import { AthleteSignInUnavailable } from "@/components/status/athlete-signin-unavailable";
+import { athleteSignInAvailable } from "@/lib/athlete-access";
 import { SessionNotice } from "@/components/status/session-notice";
 import { IdCard } from "@/components/status/id-card";
 import { DeletionRequestButton } from "@/components/status/deletion-request";
@@ -36,6 +38,7 @@ export const dynamic = "force-dynamic";
 export default async function StatusPage({ searchParams }: { searchParams: Promise<{ sso?: string }> }) {
   const user = await getSessionUser();
   if (!user || user.role !== "STUDENT") {
+    if (!athleteSignInAvailable()) return <AthleteSignInUnavailable title="My account" />;
     const sso = universitySso();
     const { sso: ssoCode } = await searchParams;
     return (

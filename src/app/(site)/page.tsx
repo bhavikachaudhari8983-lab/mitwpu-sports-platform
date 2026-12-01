@@ -1,3 +1,4 @@
+import { athleteSignInAvailable } from "@/lib/athlete-access";
 import Link from "next/link";
 import {
   Activity,
@@ -168,16 +169,20 @@ export default async function HomePage() {
             </h1>
             <p className="mt-6 max-w-xl text-lg text-stage-muted">Find your competition, register in minutes and follow every match, from the first whistle to the final. Open to students of every university.</p>
             <div className="mt-8 flex flex-col gap-3 sm:flex-row">
-              {anyOpen && (
+              {anyOpen && athleteSignInAvailable() ? (
                 <ButtonLink href="/register" size="lg" variant="volt">
                   Register for a tournament <ArrowRight className="size-5" aria-hidden />
+                </ButtonLink>
+              ) : (
+                <ButtonLink href="/tournaments" size="lg" variant="volt">
+                  Browse tournaments <ArrowRight className="size-5" aria-hidden />
                 </ButtonLink>
               )}
               <ButtonLink href="/events" size="lg" variant={anyOpen ? "stageOutline" : "volt"}>
                 {home.live.length ? `Watch live (${home.live.length})` : "Live & results"}
               </ButtonLink>
-              <ButtonLink href="/status" size="lg" variant="stageOutline">
-                My account
+              <ButtonLink href={athleteSignInAvailable() ? "/status" : "/staff/login"} size="lg" variant="stageOutline">
+                {athleteSignInAvailable() ? "My account" : "Staff login"}
               </ButtonLink>
             </div>
             <ul className="mt-10 grid max-w-3xl gap-3 text-small text-stage-muted sm:grid-cols-3">

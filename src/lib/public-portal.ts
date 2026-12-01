@@ -208,13 +208,14 @@ export async function registrationAction(t: { id: string; slug: string; name: st
   if (t.participantLimit && (await prisma.registration.count({ where: { tournamentId: t.id, status: { notIn: ["DRAFT", "STARTED", "WITHDRAWN", "CANCELLED", "REJECTED"] } } })) >= t.participantLimit) return { open: false, message: "Registration is full: the participant limit has been reached.", actions: [] };
   const actions: RegistrationAction["actions"] = [];
   const individual = !modes.length || modes.includes("INDIVIDUAL") || modes.includes("OPEN");
-  if (individual) actions.push({ label: "Register as an athlete", href: `/registrations#t-${t.id}` });
+  const { athleteSignInAvailable } = await import("./athlete-access");
+  if (individual && athleteSignInAvailable()) actions.push({ label: "Register as an athlete", href: `/registrations#t-${t.id}` });
   if (modes.includes("TEAM")) {
     const full = t.teamLimit ? (await prisma.team.count({ where: { tournamentId: t.id, status: { notIn: ["DRAFT", "WITHDRAWN", "CANCELLED", "REJECTED"] } } })) >= t.teamLimit : false;
     if (!full) actions.push({ label: "Register a team (team managers)", href: "/staff/login?callbackUrl=/portal/teams" });
   }
   if (modes.includes("DELEGATION") || modes.includes("INVITATION")) actions.push({ label: modes.includes("INVITATION") ? "Invited institutions: open your delegation" : "Institutions: register a delegation", href: "/staff/login?callbackUrl=/portal" });
-  if (!actions.length) return { open: false, message: "Registration is full or restricted for this tournament.", actions: [] };
+  if (!actions.length) return { open: false, message: individual && !(await import("./athlete-access")).athleteSignInAvailable() ? "Registration is open. Online athlete sign-in isn't connected on this site yet, so entries are made through the sports office and team managers." : "Registration is full or restricted for this tournament.", actions: [] };
   return { open: true, message: t.registrationClosesAt ? `Registration is open until ${t.registrationClosesAt.toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" })}.` : "Registration is open.", actions };
 }
 

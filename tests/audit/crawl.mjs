@@ -97,6 +97,7 @@ async function inspect(page) {
 
 async function crawl(browser, role, ctx) {
   const page = await newPage(browser, 1280);
+  page.setDefaultTimeout(45_000); page.setDefaultNavigationTimeout(45_000);
   const consoleErrors = [];
   page.on("console", (m) => { if (m.type() === "error" && !/favicon|Failed to load resource: the server responded with a status of 40[134]/.test(m.text())) consoleErrors.push(`${new URL(page.url()).pathname}: ${m.text().slice(0, 160)}`); });
   await login(page, role, ctx);
@@ -118,11 +119,23 @@ async function crawl(browser, role, ctx) {
       status = res?.status() ?? 0;
     } catch (e) { pages.push({ path: key, pattern: pat, status: "TIMEOUT", error: String(e.message).slice(0, 100) }); continue; }
     const finalPath = new URL(page.url()).pathname;
-    const info = await inspect(page);
-    await page.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true });
-    await wait(250);
-    const overflow = await page.evaluate(() => { const w = document.documentElement.clientWidth; const out = [...document.querySelectorAll("body *")].filter((e) => { const r = e.getBoundingClientRect(); return r.right > w + 2 && getComputedStyle(e).position !== "fixed" && !e.closest("[class*=overflow-x-auto],[class*=overflow-auto],[class*=overflow-x-scroll],table,pre,.overflow-hidden"); }).slice(0, 3).map((e) => `${e.tagName.toLowerCase()}.${String(e.className).split(" ").slice(0, 3).join(".")}`); return { wide: document.documentElement.scrollWidth > w + 1, out }; });
-    await page.setViewport({ width: 1280, height: 860 });
+    let info;
+    try { info = await inspect(page); } catch (e) { // the page navigated mid-inspection (redirect, auto-refresh): retry once
+      await new Promise((r) => setTimeout(r, 1500));
+      try { info = await inspect(page); } catch { pages.push({ path: key, pattern: pat, status: "NAVIGATED", error: String(e.message).slice(0, 80) }); continue; }
+    }
+    // Switching to a phone viewport makes Chrome reload the page: wait for that, and retry if it is still navigating.
+    let overflow = { wide: false, out: [] };
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        await page.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true });
+        await page.waitForNetworkIdle({ idleTime: 300, timeout: 15_000 }).catch(() => {});
+        overflow = await page.evaluate(() => { const w = document.documentElement.clientWidth; const out = [...document.querySelectorAll("body *")].filter((e) => { const r = e.getBoundingClientRect(); return r.right > w + 2 && getComputedStyle(e).position !== "fixed" && !e.closest("[class*=overflow-x-auto],[class*=overflow-auto],[class*=overflow-x-scroll],table,pre,.overflow-hidden"); }).slice(0, 3).map((e) => `${e.tagName.toLowerCase()}.${String(e.className).split(" ").slice(0, 3).join(".")}`); return { wide: document.documentElement.scrollWidth > w + 1, out }; });
+        break;
+      } catch { await wait(1000); }
+    }
+    try { await page.setViewport({ width: 1280, height: 860 }); } catch { /* reload still running: the next goto replaces the page anyway */ }
+    await page.waitForNetworkIdle({ idleTime: 300, timeout: 15_000 }).catch(() => {});
     pages.push({ path: key, final: finalPath !== u.pathname ? finalPath : undefined, pattern: pat, status, title: info.title, h1: info.h1, deadButtons: info.deadButtons, deadLinks: info.deadLinks, placeholders: info.placeholders, noLabel: info.noLabel, iconOnly: info.iconOnly, iconOnlyList: info.iconOnlyList, overflow: overflow.wide ? overflow.out : undefined, jsErrors: [...page.jsErrors] });
     for (const h of info.links) {
       if (!h || h.startsWith("#") || h.startsWith("mailto:") || h.startsWith("tel:") || /^https?:/.test(h) && !h.startsWith(BASE)) continue;

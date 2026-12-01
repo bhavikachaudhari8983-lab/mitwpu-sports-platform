@@ -128,3 +128,36 @@ so "today's" matches and "in progress" stay true. The consistency check says whe
 - Get a security review and university approval of the decisions in `docs/PART-10-PUBLIC-PORTAL.md` §17 (roster
   visibility, provisional results, indexing, contact visibility).
 - Decide what happens to the old database.
+
+## Deployment record (1 Dec 2026, approved)
+1. **Backup** of the hosted demonstration database (synthetic only): 106 tables, 756 rows, verified (0 mismatches).
+   Saved in `~/mitwpu-db-backups/demo-20261201-*-before-reseed/` (owner-only).
+2. **Re-seed:** `SEED_PROFILE=demonstration` on the hosted database. The migration history was already up to date
+   (no schema change). New demo passwords were issued **in the same step**, so the seed's published passwords were
+   never left active.
+   - The consistency check passes.
+   - All 7 accounts work only with their new private passwords (`~/mitwpu-demo-private/demo-accounts.txt`, mode
+     600); none accepts a published seed password.
+3. **Deployed** commit `ec4cc57` to Vercel production (https://mitwpu-sports-platform.vercel.app).
+4. **Live checks:**
+
+| Check | Result |
+|---|---|
+| Content scan, 31 public pages | 0 problems |
+| Public pages and APIs | 25 / 25 OK, notice on every page |
+| JavaScript files with a seed password | 0 of 19 |
+| Old tournament address | 308 redirect to the renamed tournament |
+| Phone (390 px): home, schedule, tour | No sideways scrolling, no JS errors |
+| Supabase REST with the anon key | 401 on every table tried |
+| Cron without secret; admin and scoring APIs anonymous | 401 |
+| Staff pages anonymous | Redirect to the login |
+| Athlete sign-in | "Not connected yet", no code shown |
+
+   **Not completed:** a full anonymous browser crawl against the live site. This machine's network kept dropping
+   connections to Vercel during the run (Node's `fetch` couldn't connect; Chrome navigations timed out), while
+   `curl` worked. The same code passed the full crawl in production settings locally (253 pages, 0 findings). The
+   crawler was made resilient to slow reloads.
+
+**Before each demonstration:** re-run the demonstration seed (and `scripts/setup-demonstration.ts`, which issues new
+passwords) the day before or on the morning, so that "today's" matches and "in progress" stay true.
+`tests/audit/demo-consistency.mjs` says when it's needed.

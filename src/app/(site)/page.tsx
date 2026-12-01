@@ -284,18 +284,27 @@ export default async function HomePage() {
         </ul>
       </section>
 
+      {/* Hosted demonstration: athlete registration can't be completed here, so the step-by-step walkthrough replaces the
+          "how it works", "what you'll need" and FAQ sections (which describe a working sign-in). */}
+      {isPublicDemonstration() ? (
+        <section aria-labelledby="reg-demo-heading" className="mx-auto max-w-7xl px-4 py-14 sm:px-6">
+          <div className="flex flex-col gap-4 rounded-2xl border border-border bg-surface p-6 shadow-card sm:flex-row sm:items-center sm:justify-between sm:p-8">
+            <div className="max-w-2xl">
+              <p className="eyebrow text-tint-fg">Athlete registration</p>
+              <h2 id="reg-demo-heading" className="mt-1 text-[clamp(1.5rem,3vw,2rem)] text-fg">See how athletes register and get verified</h2>
+              <p className="mt-2 text-muted">Athlete sign-in needs an SMS or email service that isn&apos;t connected on this demonstration site. The walkthrough shows each step — identity, events, documents, review, verification and the QR Sports ID — and what the platform checks along the way.</p>
+            </div>
+            <Link href="/explore/registration" className="inline-flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-lg bg-primary px-5 font-semibold text-primary-fg hover:bg-primary-hover">Open the walkthrough <ArrowRight className="size-4" aria-hidden /></Link>
+          </div>
+        </section>
+      ) : (
+        <>
       {/* How it works */}
       <section aria-labelledby="how-heading" className="border-y border-border bg-surface">
         <div className="mx-auto max-w-7xl px-4 py-16 sm:px-6">
           <h2 id="how-heading" className="display text-[clamp(1.75rem,4vw,2.5rem)] text-fg">
-            {isPublicDemonstration() ? "How athlete registration works" : "How registration works"}
+            How registration works
           </h2>
-          {isPublicDemonstration() && (
-            <p className="mt-3 max-w-3xl text-muted">
-              Athlete sign-in needs an SMS or email service that isn&apos;t connected on this demonstration site, so athletes can&apos;t register here yet.{" "}
-              <Link href="/explore/registration" className="font-semibold text-primary underline-offset-4 hover:underline">Walk through the process step by step</Link> to see what each screen asks and checks.
-            </p>
-          )}
           <ol className="mt-8 grid gap-6 md:grid-cols-2 lg:grid-cols-4">
             {STEPS.map((s, i) => (
               <li key={s.title} className="relative rounded-xl border border-border bg-bg p-5">
@@ -373,6 +382,9 @@ export default async function HomePage() {
           </div>
         </div>
       </section>
+
+        </>
+      )}
 
       {/* Contact */}
       <section aria-labelledby="contact-heading" className="mx-auto max-w-7xl px-4 py-16 sm:px-6">
